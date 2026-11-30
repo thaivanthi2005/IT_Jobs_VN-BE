@@ -36,7 +36,7 @@ export const verifyTokenUser = async (req, res, next) => {
     req.account = existAccountUser;
     next();
   } catch (error) {
-    res.clearCookie("token", getCookieOptions());
+    res.clearCookie("token", getCookieOptions(undefined, req));
     res.json({
       code: "error",
       message: "TOKEN Không hợp lệ !",
@@ -67,7 +67,7 @@ export const verifyTokenCompany = async (req, res, next) => {
     });
 
     if (!existAccount) {
-      res.clearCookie("token", getCookieOptions());
+      res.clearCookie("token", getCookieOptions(undefined, req));
       res.json({
         code: "error",
         message: "Token không hợp lệ!",
@@ -78,7 +78,7 @@ export const verifyTokenCompany = async (req, res, next) => {
     req.account = existAccount;
     next();
   } catch (error) {
-    res.clearCookie("token", getCookieOptions());
+    res.clearCookie("token", getCookieOptions(undefined, req));
     res.json({
       code: "error",
       message: "Token không hợp lệ!",

@@ -72,7 +72,7 @@ export const check = async (req, res) => {
     }
 
     if (!existAccountUser && !existAccountCompany) {
-      res.clearCookie("token", getCookieOptions());
+      res.clearCookie("token", getCookieOptions(undefined, req));
       res.json({
         code: "error",
         message: "Tài khoản không tồn tại !",
@@ -88,7 +88,7 @@ export const check = async (req, res) => {
 };
 
 export const logout = async (req, res) => {
-  res.clearCookie("token", getCookieOptions());
+  res.clearCookie("token", getCookieOptions(undefined, req));
   res.json({
     code: "success",
     message: "ĐĂNG XUẤT THÀNH CÔNG",

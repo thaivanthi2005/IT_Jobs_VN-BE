@@ -81,7 +81,7 @@ export const loginPost = async (req, res) => {
     }
   );
 
-  res.cookie("token", token, getCookieOptions(24 * 60 * 60 * 1000));
+  res.cookie("token", token, getCookieOptions(24 * 60 * 60 * 1000, req));
 
   res.json({
     code: "success",

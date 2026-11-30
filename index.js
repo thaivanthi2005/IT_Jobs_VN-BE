@@ -43,7 +43,15 @@ app.use(
   cors({
     origin: (origin, callback) => {
       // Cho phép Postman / server-to-server (không có origin)
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      // Cho phép domain trong danh sách hoặc localhost/127.0.0.1 khi test
+      if (
+        allowedOrigins.includes(origin) ||
+        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+      ) {
         callback(null, true);
         return;
       }
