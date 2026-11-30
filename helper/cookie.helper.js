@@ -1,16 +1,22 @@
 /**
  * Trả về cấu hình Cookie chuẩn hóa cho toàn bộ Backend.
- * Trong môi trường production:
- * - Gán domain: .devjobs.click để cả devjobs.click (FE) và api.devjobs.click (BE) đều dùng chung cookie.
- * - secure: true (chỉ gửi qua HTTPS).
- * - sameSite: "lax" (cho phép gửi cookie khi điều hướng trang).
- * - httpOnly: true (chống tấn công XSS đánh cắp token).
- * - path: "/"
+ * - Tự động phát hiện request từ localhost/127.0.0.1 để tắt Secure và bỏ Domain,
+ *   đảm bảo lưu được Cookie mượt mà trên môi trường dev local (HTTP).
+ * - Trên Production (devjobs.click):
+ *   Gán domain .devjobs.click và bật Secure: true để chia sẻ cookie giữa FE và BE.
  */
-export const getCookieOptions = (customMaxAge) => {
-  const isProd = process.env.NODE_ENV === "production";
-  const domain =
-    process.env.COOKIE_DOMAIN || (isProd ? ".devjobs.click" : undefined);
+export const getCookieOptions = (customMaxAge, req) => {
+  const origin =
+    req?.headers?.origin ||
+    req?.headers?.referer ||
+    req?.headers?.host ||
+    "";
+  const isLocalRequest = /localhost|127\.0\.0\.1/i.test(origin);
+
+  const isProd = process.env.NODE_ENV === "production" && !isLocalRequest;
+  const domain = isLocalRequest
+    ? undefined
+    : (process.env.COOKIE_DOMAIN || (isProd ? ".devjobs.click" : undefined));
 
   const options = {
     httpOnly: true,
