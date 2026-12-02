@@ -5,6 +5,10 @@ import AccountCompany from "../model/account-company.model.js";
 import Job from "../model/job.model.js";
 import CV from "../model/cv.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
+import mongoose from "mongoose";
+
+// Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
+const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
 
 export const registerPost = async (req, res) => {
   const { fullName, password } = req.body;
@@ -91,6 +95,14 @@ export const loginPost = async (req, res) => {
 
 export const Profile = async (req, res) => {
   try {
+    if (!isValidId(req.account?.id)) {
+      res.json({
+        code: "error",
+        message: "Tài khoản không hợp lệ!",
+      });
+      return;
+    }
+
     // Chỉ cho phép cập nhật các trường hồ sơ, tránh ghi đè email/password/_id
     const dataUpdate = {
       fullName: req.body.fullName,
@@ -150,23 +162,28 @@ export const listCV = async (req, res) => {
         status: item.status,
       };
 
-      const infoJob = await Job.findOne({
-        _id: item.jobId,
-      });
+      let infoJob = null;
+      if (isValidId(item.jobId)) {
+        infoJob = await Job.findOne({
+          _id: item.jobId,
+        });
+      }
 
       if (infoJob) {
-        dataItemFinal.jobTitle = `${infoJob.title}`;
-        dataItemFinal.jobSalaryMin = parseInt(`${infoJob.salaryMin}`);
-        dataItemFinal.jobSalaryMax = parseInt(`${infoJob.salaryMax}`);
-        dataItemFinal.jobPosition = `${infoJob.position}`;
-        dataItemFinal.jobWorkingForm = `${infoJob.workingForm}`;
+        dataItemFinal.jobTitle = infoJob.title || "";
+        dataItemFinal.jobSalaryMin = parseInt(`${infoJob.salaryMin}`) || 0;
+        dataItemFinal.jobSalaryMax = parseInt(`${infoJob.salaryMax}`) || 0;
+        dataItemFinal.jobPosition = infoJob.position || "";
+        dataItemFinal.jobWorkingForm = infoJob.workingForm || "";
 
-        const infoCompany = await AccountCompany.findOne({
-          _id: infoJob.companyId,
-        });
+        const infoCompany = isValidId(infoJob.companyId)
+          ? await AccountCompany.findOne({
+              _id: infoJob.companyId,
+            })
+          : null;
 
         if (infoCompany) {
-          dataItemFinal.companyName = `${infoCompany.companyName}`;
+          dataItemFinal.companyName = infoCompany.companyName || "";
           dataFinal.push(dataItemFinal);
         }
       }

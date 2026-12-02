@@ -2,6 +2,10 @@ import AccountCompany from "../model/account-company.model.js";
 import City from "../model/city.model.js";
 import Job from "../model/job.model.js";
 import mongoose from "mongoose";
+
+// Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
+const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
+
 // Escape ký tự đặc biệt của Regex để chống ReDoS / Regex Injection
 const escapeRegex = (text) => `${text}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -28,7 +32,7 @@ export const search = async (req, res) => {
         name: req.query.city,
       });
 
-      if (city) {
+      if (city && isValidId(city.id)) {
         const listAccountCompanyInCity = await AccountCompany.find({
           city: city.id,
         });
@@ -55,7 +59,8 @@ export const search = async (req, res) => {
         find.companyId = companyId
           ? { $in: find.companyId.$in.filter((id) => `${id}` === `${companyId}`) }
           : { $in: find.companyId.$in };
-      } else {
+      } else if (companyId) {
+        // Chỉ gán khi tìm thấy company, tránh truyền undefined vào query _id
         find.companyId = companyId;
       }
     }
@@ -124,7 +129,7 @@ export const search = async (req, res) => {
         technologies: item.technologies,
       };
 
-      if (item.companyId && mongoose.Types.ObjectId.isValid(item.companyId)) {
+      if (isValidId(item.companyId)) {
         const companyInfo = await AccountCompany.findOne({
           _id: item.companyId,
         });
@@ -133,7 +138,7 @@ export const search = async (req, res) => {
           itemFinal.companyLogo = companyInfo.logo || "";
           itemFinal.companyName = companyInfo.companyName || "";
 
-          if (companyInfo.city && mongoose.Types.ObjectId.isValid(companyInfo.city)) {
+          if (isValidId(companyInfo.city)) {
             const citys = await City.findOne({
               _id: companyInfo.city,
             });

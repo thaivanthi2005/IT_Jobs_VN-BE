@@ -2,6 +2,10 @@ import jwt from "jsonwebtoken";
 import AccountUser from "../model/account-user.model.js";
 import AccountCompany from "../model/account-company.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
+import mongoose from "mongoose";
+
+// Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
+const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
 
 export const check = async (req, res) => {
   try {
@@ -19,6 +23,16 @@ export const check = async (req, res) => {
       algorithms: ["HS256"],
     });
     const { id, email } = decoded;
+
+    // Chặn id không phải ObjectId hợp lệ (token bị sửa) để tránh CastError
+    if (!isValidId(id)) {
+      res.clearCookie("token", getCookieOptions(undefined, req));
+      res.json({
+        code: "error",
+        message: "Tài khoản không tồn tại !",
+      });
+      return;
+    }
 
     // USER
     const existAccountUser = await AccountUser.findOne({
