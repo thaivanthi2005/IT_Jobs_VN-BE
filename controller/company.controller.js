@@ -411,8 +411,11 @@ export const list = async (req, res) => {
       cityName: "",
       totalJob: 0,
     };
-    const city = await City.findOne({ _id: item.city });
-    dataItemFinal.cityName = `${city?.name}`;
+
+    if (item.city && mongoose.Types.ObjectId.isValid(item.city)) {
+      const city = await City.findOne({ _id: item.city });
+      dataItemFinal.cityName = city?.name || "";
+    }
 
     const totalJob = await Job.countDocuments({ companyId: item.id });
     dataItemFinal.totalJob = totalJob;
