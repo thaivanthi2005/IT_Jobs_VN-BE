@@ -7,6 +7,10 @@ import CV from "../model/cv.model.js";
 import City from "../model/city.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
 import mongoose from "mongoose";
+
+// Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
+const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
+
 /**
  * Turns whatever the form posted into a clean list of technology names.
  *
@@ -128,6 +132,14 @@ export const profilePatch = async (req, res) => {
     dataUpdate.logo = req.file.path;
   }
 
+  if (!isValidId(req.account?.id)) {
+    res.json({
+      code: "error",
+      message: "Tài khoản không hợp lệ!",
+    });
+    return;
+  }
+
   await AccountCompany.updateOne(
     {
       _id: req.account.id,
@@ -180,6 +192,14 @@ export const jobCreate = async (req, res) => {
 
 export const jobList = async (req, res) => {
   try {
+    if (!isValidId(req.account?.id)) {
+      res.json({
+        code: "error",
+        message: "Không thể lấy danh sách công việc. Vui lòng thử lại!",
+      });
+      return;
+    }
+
     const find = {
       companyId: req.account.id,
     };
@@ -206,21 +226,24 @@ export const jobList = async (req, res) => {
 
     const dataFinal = [];
 
-    const city = await City.findOne({
-      _id: req.account.city,
-    });
+    let city = null;
+    if (isValidId(req.account.city)) {
+      city = await City.findOne({
+        _id: req.account.city,
+      });
+    }
 
     for (const item of jobs) {
       dataFinal.push({
         id: item.id,
-        companyLogo: req.account.logo,
+        companyLogo: req.account.logo || "",
         title: item.title,
-        companyName: req.account.companyName,
+        companyName: req.account.companyName || "",
         salaryMin: item.salaryMin,
         salaryMax: item.salaryMax,
         position: item.position,
         workingForm: item.workingForm,
-        companyCity: city?.name,
+        companyCity: city?.name || "",
         technologies: item.technologies,
       });
     }
@@ -243,6 +266,14 @@ export const jobList = async (req, res) => {
 export const editJob = async (req, res) => {
   try {
     const id = req.params.id;
+
+    if (!isValidId(id)) {
+      res.json({
+        code: "error",
+        message: "Id không hợp lệ!",
+      });
+      return;
+    }
 
     const jobDetail = await JobCompany.findOne({
       _id: id,
@@ -274,6 +305,14 @@ export const editJob = async (req, res) => {
 export const editJobPatch = async (req, res) => {
   try {
     const id = req.params.id;
+
+    if (!isValidId(id)) {
+      res.json({
+        code: "error",
+        message: "Id không hợp lệ!",
+      });
+      return;
+    }
 
     const jobDetail = await JobCompany.findOne({
       _id: id,
@@ -333,6 +372,14 @@ export const editJobPatch = async (req, res) => {
 export const deleteJobDel = async (req, res) => {
   try {
     const id = req.params.id;
+
+    if (!isValidId(id)) {
+      res.json({
+        code: "error",
+        message: "Id không hợp lệ!",
+      });
+      return;
+    }
 
     const jobDetail = await JobCompany.findOne({
       _id: id,
@@ -412,7 +459,7 @@ export const list = async (req, res) => {
       totalJob: 0,
     };
 
-    if (item.city && mongoose.Types.ObjectId.isValid(item.city)) {
+    if (isValidId(item.city)) {
       const city = await City.findOne({ _id: item.city });
       dataItemFinal.cityName = city?.name || "";
     }
@@ -434,6 +481,14 @@ export const detail = async (req, res) => {
   try {
     const id = req.params.id;
 
+    if (!isValidId(id)) {
+      res.json({
+        code: "error",
+        message: "Id không hợp lệ!",
+      });
+      return;
+    }
+
     const record = await AccountCompany.findOne({
       _id: id,
     });
@@ -449,14 +504,14 @@ export const detail = async (req, res) => {
     // Thông tin công ty
     const companyDetail = {
       id: record.id,
-      logo: record.logo,
-      companyName: record.companyName,
-      address: record.address,
-      companyModel: record.companyModel,
-      companyEmployees: record.companyEmployees,
-      workingTime: record.workingTime,
-      workOvertime: record.workOvertime,
-      description: record.description,
+      logo: record.logo || "",
+      companyName: record.companyName || "",
+      address: record.address || "",
+      companyModel: record.companyModel || "",
+      companyEmployees: record.companyEmployees || "",
+      workingTime: record.workingTime || "",
+      workOvertime: record.workOvertime || "",
+      description: record.description || "",
     };
 
     // Danh sách việc làm
@@ -468,21 +523,23 @@ export const detail = async (req, res) => {
 
     const dataFinal = [];
 
-    const city = await City.findOne({
-      _id: record.city,
-    });
+    const city = await (isValidId(record.city)
+      ? City.findOne({
+          _id: record.city,
+        })
+      : null);
 
     for (const item of jobList) {
       dataFinal.push({
         id: item.id,
-        companyLogo: record.logo,
+        companyLogo: record.logo || "",
         title: item.title,
-        companyName: record.companyName,
+        companyName: record.companyName || "",
         salaryMin: item.salaryMin,
         salaryMax: item.salaryMax,
         position: item.position,
         workingForm: item.workingForm,
-        companyCity: city?.name,
+        companyCity: city?.name || "",
         technologies: item.technologies,
       });
     }
@@ -505,6 +562,14 @@ export const detail = async (req, res) => {
 export const listCV = async (req, res) => {
   try {
     const companyId = req.account.id;
+
+    if (!isValidId(companyId)) {
+      res.json({
+        code: "error",
+        message: "Có lỗi xảy ra!",
+      });
+      return;
+    }
 
     const Listjobs = await Job.find({ companyId: companyId });
     const JobID = Listjobs.map((item) => item.id);
@@ -529,16 +594,19 @@ export const listCV = async (req, res) => {
         status: item.status,
       };
 
-      const infoJob = await Job.findOne({
-        _id: item.jobId,
-      });
+      let infoJob = null;
+      if (isValidId(item.jobId)) {
+        infoJob = await Job.findOne({
+          _id: item.jobId,
+        });
+      }
 
       if (infoJob) {
-        dataItemFinal.jobTitle = `${infoJob.title}`;
-        dataItemFinal.jobSalaryMin = parseInt(`${infoJob.salaryMin}`);
-        dataItemFinal.jobSalaryMax = parseInt(`${infoJob.salaryMax}`);
-        dataItemFinal.jobPosition = `${infoJob.position}`;
-        dataItemFinal.jobWorkingForm = `${infoJob.workingForm}`;
+        dataItemFinal.jobTitle = infoJob.title || "";
+        dataItemFinal.jobSalaryMin = parseInt(`${infoJob.salaryMin}`) || 0;
+        dataItemFinal.jobSalaryMax = parseInt(`${infoJob.salaryMax}`) || 0;
+        dataItemFinal.jobPosition = infoJob.position || "";
+        dataItemFinal.jobWorkingForm = infoJob.workingForm || "";
       }
 
       dataFinal.push(dataItemFinal);
@@ -562,6 +630,14 @@ export const detailCV = async (req, res) => {
     const companyId = req.account.id;
     const cvId = req.params.id;
 
+    if (!isValidId(cvId)) {
+      res.json({
+        code: "error",
+        message: "Id không hợp lệ!",
+      });
+      return;
+    }
+
     const infoCV = await CV.findOne({
       _id: cvId,
     });
@@ -574,10 +650,12 @@ export const detailCV = async (req, res) => {
       return;
     }
 
-    const infoJob = await Job.findOne({
-      _id: infoCV.jobId,
-      companyId: companyId,
-    });
+    const infoJob = isValidId(infoCV.jobId)
+      ? await Job.findOne({
+          _id: infoCV.jobId,
+          companyId: companyId,
+        })
+      : null;
 
     if (!infoJob) {
       res.json({
@@ -644,6 +722,14 @@ export const changeStatusCVPatch = async (req, res) => {
       return;
     }
 
+    if (!isValidId(cvId)) {
+      res.json({
+        code: "error",
+        message: "Id không hợp lệ!",
+      });
+      return;
+    }
+
     const infoCV = await CV.findOne({
       _id: cvId,
     });
@@ -656,10 +742,12 @@ export const changeStatusCVPatch = async (req, res) => {
       return;
     }
 
-    const infoJob = await Job.findOne({
-      _id: infoCV.jobId,
-      companyId: companyId,
-    });
+    const infoJob = isValidId(infoCV.jobId)
+      ? await Job.findOne({
+          _id: infoCV.jobId,
+          companyId: companyId,
+        })
+      : null;
 
     if (!infoJob) {
       res.json({
@@ -685,6 +773,14 @@ export const deleteCVDel = async (req, res) => {
     const companyId = req.account.id;
     const cvId = req.params.id;
 
+    if (!isValidId(cvId)) {
+      res.json({
+        code: "error",
+        message: "Id không hợp lệ!",
+      });
+      return;
+    }
+
     const infoCV = await CV.findOne({
       _id: cvId,
     });
@@ -697,10 +793,12 @@ export const deleteCVDel = async (req, res) => {
       return;
     }
 
-    const infoJob = await Job.findOne({
-      _id: infoCV.jobId,
-      companyId: companyId,
-    });
+    const infoJob = isValidId(infoCV.jobId)
+      ? await Job.findOne({
+          _id: infoCV.jobId,
+          companyId: companyId,
+        })
+      : null;
 
     if (!infoJob) {
       res.json({

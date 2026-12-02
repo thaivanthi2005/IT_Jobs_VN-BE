@@ -1,10 +1,22 @@
 import Job from "../model/job.model.js";
 import AccountCompany from "../model/account-company.model.js";
 import CV from "../model/cv.model.js";
+import mongoose from "mongoose";
+
+// Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
+const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
 
 export const detail = async (req, res) => {
   try {
     const id = req.params.id;
+
+    if (!isValidId(id)) {
+      res.json({
+        code: "error",
+        message: "Id không hợp lệ!",
+      });
+      return;
+    }
 
     const record = await Job.findOne({
       _id: id,
@@ -38,18 +50,20 @@ export const detail = async (req, res) => {
       companyWorkOvertime: "",
     };
 
-    const companyInfo = await AccountCompany.findOne({
-      _id: record.companyId,
-    });
+    const companyInfo = isValidId(record.companyId)
+      ? await AccountCompany.findOne({
+          _id: record.companyId,
+        })
+      : null;
 
     if (companyInfo) {
-      jobDetail.companyName = `${companyInfo.companyName}`;
-      jobDetail.companyAddress = `${companyInfo.address}`;
-      jobDetail.companyLogo = `${companyInfo.logo}`;
-      jobDetail.companyModel = `${companyInfo.companyModel}`;
-      jobDetail.companyEmployees = `${companyInfo.companyEmployees}`;
-      jobDetail.companyWorkingTime = `${companyInfo.workingTime}`;
-      jobDetail.companyWorkOvertime = `${companyInfo.workOvertime}`;
+      jobDetail.companyName = `${companyInfo.companyName || ""}`;
+      jobDetail.companyAddress = `${companyInfo.address || ""}`;
+      jobDetail.companyLogo = `${companyInfo.logo || ""}`;
+      jobDetail.companyModel = `${companyInfo.companyModel || ""}`;
+      jobDetail.companyEmployees = `${companyInfo.companyEmployees || ""}`;
+      jobDetail.companyWorkingTime = `${companyInfo.workingTime || ""}`;
+      jobDetail.companyWorkOvertime = `${companyInfo.workOvertime || ""}`;
     }
 
     res.json({
@@ -76,6 +90,14 @@ export const applyPost = async (req, res) => {
       phone: req.body.phone,
       fileCV: req.file ? req.file.path : "",
     };
+
+    if (!isValidId(dataCV.jobId)) {
+      res.json({
+        code: "error",
+        message: "Không tìm thấy công việc này!",
+      });
+      return;
+    }
 
     const existJob = await Job.findOne({ _id: dataCV.jobId });
     if (!existJob) {

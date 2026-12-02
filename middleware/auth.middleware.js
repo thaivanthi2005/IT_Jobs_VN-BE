@@ -2,6 +2,10 @@ import jwt from "jsonwebtoken";
 import AccountUser from "../model/account-user.model.js";
 import AccountCompany from "../model/account-company.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
+import mongoose from "mongoose";
+
+// Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError
+const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
 
 export const verifyTokenUser = async (req, res, next) => {
   try {
@@ -19,6 +23,14 @@ export const verifyTokenUser = async (req, res, next) => {
       algorithms: ["HS256"],
     });
     const { id, email } = decoded;
+
+    if (!isValidId(id)) {
+      res.json({
+        code: "error",
+        message: "TOKEN Không hợp lệ !",
+      });
+      return;
+    }
 
     const existAccountUser = await AccountUser.findOne({
       _id: id,
@@ -60,6 +72,15 @@ export const verifyTokenCompany = async (req, res, next) => {
       algorithms: ["HS256"],
     });
     const { id, email } = decoded;
+
+    if (!isValidId(id)) {
+      res.clearCookie("token", getCookieOptions(undefined, req));
+      res.json({
+        code: "error",
+        message: "Token không hợp lệ!",
+      });
+      return;
+    }
 
     const existAccount = await AccountCompany.findOne({
       _id: id,
