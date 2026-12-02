@@ -6,7 +6,7 @@ import Job from "../model/job.model.js";
 import CV from "../model/cv.model.js";
 import City from "../model/city.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
-
+import mongoose from "mongoose";
 /**
  * Turns whatever the form posted into a clean list of technology names.
  *

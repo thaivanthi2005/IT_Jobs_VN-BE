@@ -1,7 +1,7 @@
 import AccountCompany from "../model/account-company.model.js";
 import City from "../model/city.model.js";
 import Job from "../model/job.model.js";
-
+import mongoose from "mongoose";
 // Escape ký tự đặc biệt của Regex để chống ReDoS / Regex Injection
 const escapeRegex = (text) => `${text}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -124,18 +124,22 @@ export const search = async (req, res) => {
         technologies: item.technologies,
       };
 
-      const companyInfo = await AccountCompany.findOne({
-        _id: item.companyId,
-      });
-
-      if (companyInfo) {
-        itemFinal.companyLogo = `${companyInfo.logo}`;
-        itemFinal.companyName = `${companyInfo.companyName}`;
-
-        const citys = await City.findOne({
-          _id: companyInfo.city,
+      if (item.companyId && mongoose.Types.ObjectId.isValid(item.companyId)) {
+        const companyInfo = await AccountCompany.findOne({
+          _id: item.companyId,
         });
-        itemFinal.companyCity = `${citys?.name}`;
+
+        if (companyInfo) {
+          itemFinal.companyLogo = companyInfo.logo || "";
+          itemFinal.companyName = companyInfo.companyName || "";
+
+          if (companyInfo.city && mongoose.Types.ObjectId.isValid(companyInfo.city)) {
+            const citys = await City.findOne({
+              _id: companyInfo.city,
+            });
+            itemFinal.companyCity = citys?.name || "";
+          }
+        }
       }
 
       dataFinal.push(itemFinal);
