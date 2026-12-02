@@ -1,15 +1,5 @@
 # =====================================================================
 # docker-compose.yml - ITJobs Backend (Express.js)
-#
-# Cách dùng thông thường (DB dùng MongoDB Atlas trong file .env):
-#   docker compose up -d --build
-#   docker compose logs -f api
-#   docker compose down
-#
-# Nếu muốn chạy MongoDB local thay vì Atlas (profile "local-db"):
-#   docker compose --profile local-db up -d --build
-#   (nhớ đổi DATABASE trong .env thành:
-#    mongodb://root:example@mongo:27017/itjobs?authSource=admin)
 # =====================================================================
 
 services:
@@ -20,12 +10,9 @@ services:
     image: itjobs-be:latest
     container_name: itjobs-be
     restart: unless-stopped
-    # Đọc toàn bộ biến môi trường từ file .env (JWT_SECRET, DATABASE,
-    # CORS_ORIGIN, cloud_name, api_key_image, api_secret_image...)
     env_file:
       - .env
     environment:
-      # Ghi đè vài biến cho môi trường trong container
       PORT: 4000
       NODE_ENV: ${NODE_ENV:-development}
       TZ: Asia/Ho_Chi_Minh
@@ -99,7 +86,7 @@ services:
 
 networks:
   itjobs-net:
-    driver: bridge
+    external: true
 
 volumes:
   mongo_data:
