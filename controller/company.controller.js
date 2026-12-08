@@ -1,11 +1,27 @@
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import AccountCompany from "../model/account-company.model.js";
 import JobCompany from "../model/job.model.js";
 import Job from "../model/job.model.js";
 import CV from "../model/cv.model.js";
 import City from "../model/city.model.js";
-import { getCookieOptions } from "../helper/cookie.helper.js";
+import { issueSession } from "../helper/session.helper.js";
+import {
+  getLockRemainingMs,
+  buildLockMessage,
+  registerFailedLogin,
+  clearLoginAttempts,
+} from "../helper/lockout.helper.js";
+import {
+  createAndSendLoginOtp,
+  verifyLoginOtp,
+  getLoginOtpMessage,
+  maskOtpEmail,
+  isMfaRequired,
+} from "../helper/twoFactor.helper.js";
+import {
+  setPendingCookie,
+  clearPendingCookie,
+} from "../middleware/twoFactor.middleware.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -59,52 +75,167 @@ export const registerPost = async (req, res) => {
   });
 };
 
+/**
+ * [POST] /company/login — BƯỚC 1/2 của đăng nhập nhà tuyển dụng.
+ * Cùng thiết kế với đăng nhập ứng viên: mật khẩu đúng chưa đủ, phải qua OTP email.
+ */
 export const loginPost = async (req, res) => {
   const { email, password } = req.body;
-
-  const existAccount = await AccountCompany.findOne({
-    email: `${email}`.toLowerCase().trim(),
-  });
-
-  // Thông báo chung chung để tránh bị dò email tồn tại trong hệ thống
   const messageLoginFail = "Email hoặc mật khẩu không đúng !";
 
-  if (!existAccount) {
-    res.json({
-      code: "error",
-      message: messageLoginFail,
+  try {
+    const existAccount = await AccountCompany.findOne({
+      email: `${email}`.toLowerCase().trim(),
     });
-    return;
-  }
 
-  const isPassValid = await bcrypt.compare(password, `${existAccount.password}`);
-  if (!isPassValid) {
-    res.json({
-      code: "error",
-      message: messageLoginFail,
-    });
-    return;
-  }
-
-  const token = jwt.sign(
-    {
-      id: existAccount.id,
-      email: existAccount.email,
-      role: "company",
-    },
-    `${process.env.JWT_SECRET}`,
-    {
-      algorithm: "HS256",
-      expiresIn: "1d",
+    if (!existAccount) {
+      res.json({
+        code: "error",
+        message: messageLoginFail,
+      });
+      return;
     }
-  );
 
-  res.cookie("token", token, getCookieOptions(24 * 60 * 60 * 1000, req));
+    const remainMs = getLockRemainingMs(existAccount);
+    if (remainMs > 0) {
+      res.json({
+        code: "error",
+        message: buildLockMessage(remainMs),
+      });
+      return;
+    }
 
-  res.json({
-    code: "success",
-    message: "Đăng nhập thành công !",
-  });
+    const isPassValid = await bcrypt.compare(password, `${existAccount.password}`);
+
+    if (!isPassValid) {
+      const result = await registerFailedLogin(AccountCompany, existAccount.id);
+
+      res.json({
+        code: "error",
+        message: result.locked
+          ? buildLockMessage(result.remainMs)
+          : messageLoginFail,
+      });
+      return;
+    }
+
+    await clearLoginAttempts(AccountCompany, existAccount.id);
+
+    // Tắt 2FA có chủ đích (MFA_REQUIRED=false) => phát phiên ngay
+    if (!isMfaRequired()) {
+      issueSession(existAccount, "company", req, res);
+      res.json({
+        code: "success",
+        requires2FA: false,
+        message: "Đăng nhập thành công !",
+      });
+      return;
+    }
+
+    const sent = await createAndSendLoginOtp({
+      email: existAccount.email,
+      displayName: existAccount.companyName,
+    });
+
+    if (!sent) {
+      res.json({
+        code: "error",
+        message:
+          "Hệ thống chưa gửi được mã xác minh. Vui lòng thử lại sau hoặc liên hệ hỗ trợ!",
+      });
+      return;
+    }
+
+    setPendingCookie(existAccount, "company", req, res);
+
+    res.json({
+      code: "success",
+      requires2FA: true,
+      message:
+        "Mã xác minh đã được gửi tới email của bạn. Vui lòng nhập mã để hoàn tất đăng nhập!",
+      email: maskOtpEmail(existAccount.email),
+    });
+  } catch (error) {
+    console.error("[company-login]", error.message);
+    res.json({
+      code: "error",
+      message: "Không thể đăng nhập. Vui lòng thử lại sau!",
+    });
+  }
+};
+
+/**
+ * [POST] /company/verify-2fa — BƯỚC 2/2 của đăng nhập nhà tuyển dụng.
+ * `verifyPendingTwoFactor("company")` đã nạp `req.account` từ lesson cookie tạm.
+ */
+export const verifyTwoFactorPost = async (req, res) => {
+  const otp = `${req.body.otp ?? ""}`.trim();
+
+  try {
+    const result = await verifyLoginOtp({
+      email: `${req.account.email}`.toLowerCase().trim(),
+      otp,
+    });
+
+    if (!result.ok) {
+      if (result.reason === "missing" || result.reason === "too-many") {
+        clearPendingCookie(req, res);
+      }
+
+      res.json({
+        code: "error",
+        message: getLoginOtpMessage(result.reason),
+      });
+      return;
+    }
+
+    clearPendingCookie(req, res);
+    issueSession(req.account, "company", req, res);
+
+    res.json({
+      code: "success",
+      message: "Đăng nhập thành công !",
+    });
+  } catch (error) {
+    console.error("[company-verify-2fa]", error.message);
+    res.json({
+      code: "error",
+      message: "Không thể xác minh. Vui lòng thử lại sau!",
+    });
+  }
+};
+
+/** [POST] /company/resend-2fa — gửi lại mã xác minh đăng nhập. */
+export const resendTwoFactorPost = async (req, res) => {
+  try {
+    const sent = await createAndSendLoginOtp({
+      email: req.account.email,
+      displayName: req.account.companyName,
+    });
+
+    if (!sent) {
+      res.json({
+        code: "error",
+        message: "Hệ thống chưa gửi được mã xác minh. Vui lòng thử lại sau!",
+      });
+      return;
+    }
+
+    setPendingCookie(req.account, "company", req, res);
+
+    res.json({
+      code: "success",
+      requires2FA: true,
+      message: "Đã gửi lại mã xác minh. Vui lòng kiểm tra email!",
+      email: maskOtpEmail(req.account.email),
+    });
+  } catch (error) {
+    console.error("[company-resend-2fa]", error.message);
+    res.json({
+      code: "error",
+      message: "Không thể gửi lại mã. Vui lòng thử lại sau!",
+    });
+  }
 };
 
 export const profilePatch = async (req, res) => {

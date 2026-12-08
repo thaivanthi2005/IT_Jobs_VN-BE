@@ -14,6 +14,11 @@ const schema = new mongoose.Schema(
     description: String,
     logo: String,
     phone: String,
+    /* Giống tài khoản ứng viên: khoá theo tài khoản khi nhập sai nhiều lần
+       và tăng `tokenVersion` để thu hồi toàn bộ token cũ sau khi đổi mật khẩu. */
+    loginAttempts: { type: Number, default: 0 },
+    lockUntil: { type: Date, default: null },
+    tokenVersion: { type: Number, default: 0 },
   },
   {
     timestamps: true,

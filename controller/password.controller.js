@@ -14,6 +14,9 @@ const OTP_TTL_MS = 5 * 60 * 1000; // 5 phút
 const OTP_MAX_ATTEMPTS = 5;
 const RESET_COOKIE = "resetToken";
 const RESET_TTL_MS = 10 * 60 * 1000; // 10 phút để nhập mật khẩu mới
+/* Mã OTP của luồng quên mật khẩu được đánh dấu `purpose: "reset"` để không dùng
+   lẫn với mã xác minh đăng nhập (`purpose: "login-2fa"`) trong cùng collection. */
+const OTP_PURPOSE_RESET = "reset";
 
 /** Chuẩn hoá email một chỗ duy nhất, tránh lệch hoa/thường giữa các bước. */
 const normalizeEmail = (value) => `${value ?? ""}`.toLowerCase().trim();
@@ -73,6 +76,7 @@ export const forgotPasswordPost = async (req, res) => {
 
     await ForgotPassword.create({
       email,
+      purpose: OTP_PURPOSE_RESET,
       otpHash,
       expiresAt: new Date(Date.now() + OTP_TTL_MS),
     });
@@ -126,7 +130,10 @@ export const verifyOtpPost = async (req, res) => {
   const otp = `${req.body.otp ?? ""}`.trim();
 
   try {
-    const record = await ForgotPassword.findOne({ email });
+    const record = await ForgotPassword.findOne({
+      email,
+      purpose: OTP_PURPOSE_RESET,
+    });
 
     if (!record || record.usedAt || record.expiresAt.getTime() < Date.now()) {
       res.json({
@@ -161,7 +168,7 @@ export const verifyOtpPost = async (req, res) => {
     const found = await findAccount({ email, role: req.body.role });
     if (!found) {
       // Tài khoản bị xoá giữa chừng: dọn luôn yêu cầu.
-      await ForgotPassword.deleteMany({ email });
+      await ForgotPassword.deleteMany({ email, purpose: OTP_PURPOSE_RESET });
       res.json({ code: "error", message: "Tài khoản không tồn tại!" });
       return;
     }
@@ -219,15 +226,25 @@ export const resetPasswordPost = async (req, res) => {
     const hashedPass = await bcrypt.hash(password, 10);
     const Model = decoded.role === "company" ? AccountCompany : AccountUser;
 
-    const result = await Model.updateOne({ _id: decoded.id }, { password: hashedPass });
+    /* Đặt mật khẩu mới đồng thời tăng `tokenVersion`: mọi JWT phát trước thời
+       điểm này (kể cả token kẻ tấn công đã đánh cắp) bị middleware từ chối ngay
+       ở request kế tiếp, thay vì còn sống tới hết hạn 1 ngày.
+       `$inc` để không ghi đè giá trị đang tăng song song ở request khác. */
+    const result = await Model.updateOne(
+      { _id: decoded.id },
+      { password: hashedPass, $inc: { tokenVersion: 1 }, lockUntil: null, loginAttempts: 0 }
+    );
 
     if (result.matchedCount === 0) {
       res.json({ code: "error", message: "Tài khoản không tồn tại!" });
       return;
     }
 
-    // Dọn sạch: yêu cầu OTP và cookie reset không được sống thêm.
-    await ForgotPassword.deleteMany({ email: `${decoded.email}`.toLowerCase().trim() });
+    // Dọn sạch: chỉ xoá mã của luồng đổi mật khẩu, không đụng mã đăng nhập 2FA.
+    await ForgotPassword.deleteMany({
+      email: `${decoded.email}`.toLowerCase().trim(),
+      purpose: OTP_PURPOSE_RESET,
+    });
     res.clearCookie(RESET_COOKIE, getCookieOptions(undefined, req));
 
     // Đổi mật khẩu xong phải đăng nhập lại: xoá luôn cookie phiên nếu có.

@@ -2,6 +2,8 @@ import jwt from "jsonwebtoken";
 import AccountUser from "../model/account-user.model.js";
 import AccountCompany from "../model/account-company.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
+import { isTokenVersionValid } from "../helper/session.helper.js";
+import { PENDING_COOKIE } from "../middleware/twoFactor.middleware.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -22,7 +24,17 @@ export const check = async (req, res) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET, {
       algorithms: ["HS256"],
     });
-    const { id, email } = decoded;
+    const { id, email, purpose } = decoded;
+
+    // Token của luồng khác (reset mật khẩu / chờ 2FA) không phải phiên đăng nhập
+    if (purpose) {
+      res.clearCookie("token", getCookieOptions(undefined, req));
+      res.json({
+        code: "error",
+        message: "Token không hợp lệ !",
+      });
+      return;
+    }
 
     // Chặn id không phải ObjectId hợp lệ (token bị sửa) để tránh CastError
     if (!isValidId(id)) {
@@ -41,6 +53,16 @@ export const check = async (req, res) => {
     });
 
     if (existAccountUser) {
+      // Phiên đã bị thu hồi do đổi mật khẩu => coi như chưa đăng nhập
+      if (!isTokenVersionValid(decoded, existAccountUser)) {
+        res.clearCookie("token", getCookieOptions(undefined, req));
+        res.json({
+          code: "error",
+          message: "Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại !",
+        });
+        return;
+      }
+
       const infoUser = {
         id: existAccountUser.id,
         fullName: existAccountUser.fullName,
@@ -63,6 +85,16 @@ export const check = async (req, res) => {
     });
 
     if (existAccountCompany) {
+      // Phiên đã bị thu hồi do đổi mật khẩu
+      if (!isTokenVersionValid(decoded, existAccountCompany)) {
+        res.clearCookie("token", getCookieOptions(undefined, req));
+        res.json({
+          code: "error",
+          message: "Phiên đăng nhập đã hết hiệu lực. Vui lòng đăng nhập lại !",
+        });
+        return;
+      }
+
       const infoCompany = {
         id: existAccountCompany.id,
         companyName: existAccountCompany.companyName,
@@ -102,6 +134,9 @@ export const check = async (req, res) => {
 };
 
 export const logout = async (req, res) => {
+  // Xoá cả cookie tạm của bước 2FA, tránh sót phiên dở dang sau khi đăng xuất
+  res.clearCookie(PENDING_COOKIE, getCookieOptions(undefined, req));
+  res.clearCookie("resetToken", getCookieOptions(undefined, req));
   res.clearCookie("token", getCookieOptions(undefined, req));
   res.json({
     code: "success",

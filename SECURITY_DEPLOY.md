@@ -316,10 +316,10 @@ Nếu bạn dùng email thật + mật khẩu thật để test rồi deploy, ai
 |---|---|
 | WAF (ModSecurity, Cloudflare Pro) | Quá mức, đồ án không có traffic thật |
 | Mã hóa dữ liệu DB ở tầng ứng dụng | Atlas đã mã hóa ổ đĩa |
-| Refresh token + rotation | JWT 1 ngày hiện tại là đủ |
+| Refresh token + rotation | JWT 1 ngày + `tokenVersion` thu hồi được là đủ |
 | OWASP ZAP full scan | Chỉ cần `npm audit` + test Postman |
 | CSRF token riêng | Đã có `sameSite: "lax"` chống được mức cơ bản |
-| MFA / 2FA | Không cần cho đồ án |
+| TOTP Authenticator (Google Authenticator) | Đã có **MFA qua OTP email** — cùng mục đích, không cần thêm app |
 | Redis để lưu rate-limit | Bộ nhớ RAM hiện tại đủ (1 instance) |
 
 ---
@@ -374,6 +374,10 @@ Dùng bảng này để viết phần "Giải pháp bảo mật" trong báo cáo
 | Payload 100MB | `index.js` | `express.json({ limit: "1mb" })` |
 | Dò email đã đăng ký | `controller/user.controller.js` | message chung "Email hoặc mật khẩu không đúng" |
 | Website khác gọi API | `index.js` | CORS whitelist từ `CORS_ORIGIN` |
+| Lộ mật khẩu vẫn đăng nhập được | `helper/twoFactor.helper.js` + `middleware/twoFactor.middleware.js` | OTP 8 số băm bcrypt, hạn 5 phút, tối đa 5 lần sai, cookie `pending2fa` riêng |
+| Brute-force đổi IP để né rate limit | `helper/lockout.helper.js` | khoá theo TÀI KHOẢN: 5 lần sai => 15 phút (`loginAttempts`, `lockUntil`) |
+| Token bị đánh cắp vẫn dùng được sau khi đổi mật khẩu | `helper/session.helper.js` + `tokenVersion` | JWT mang `tv`, so với DB mỗi request; đổi mật khẩu `$inc` => token cũ bị từ chối ngay |
+| Dùng lẫn token giữa các luồng | `middleware/auth.middleware.js` | `purpose`: `reset` / `2fa-pending` bị từ chối như phiên thật |
 
 ---
 
@@ -392,6 +396,18 @@ Câu hỏi hay gặp và câu trả lời ngắn:
 
 **"Cookie `sameSite: lax` chống được CSRF không?"**
 → Chống được phần lớn trường hợp: trình duyệt không gửi cookie khi form từ site khác POST sang. Với đồ án mức này là đủ; hệ thống lớn hơn thường dùng `strict` hoặc CSRF token riêng.
+
+**"MFA/2FA làm thế nào, có cần app điện thoại không?"**
+→ Không cần app. Dùng **OTP 8 số gửi qua email** — tái dùng đúng hạ tầng của chức năng quên mật khẩu (`helper/mail.helper.js`), tách biệt bằng `purpose: "login-2fa"`. Mã được băm bcrypt, hạn 5 phút, dùng một lần, tối đa 5 lần sai. Kẻ có mật khẩu nhưng không đọc được hộp thư vẫn không vào được.
+
+**"Sau khi đổi mật khẩu, token cũ có còn dùng được không?"**
+→ Không. Mỗi JWT mang trường `tv` (tokenVersion). Đổi mật khẩu làm `tokenVersion` trong DB tăng lên (`$inc: 1`), nên request kế tiếp dùng token cũ sẽ bị từ chối ngay — không phải chờ hết hạn 1 ngày. Đây là cơ chế JWT thuần không có sẵn.
+
+**"Tại sao vừa có rate limit vừa khoá theo tài khoản?"**
+→ Rate limit tính theo IP, nên kẻ dùng botnet/proxy đổi IP liên tục sẽ không bao giờ chạm ngưỡng. Bộ đếm `loginAttempts` gắn với chính tài khoản, đổi IP không né được. Hai lớp bù nhau.
+
+**"Cookie `pending2fa` có phải phiên đăng nhập không?"**
+→ Không. Nó mang `purpose: "2fa-pending"` và mọi middleware bảo vệ (`verifyTokenUser`/`verifyTokenCompany`/`auth/check`) đều từ chối token có `purpose`. Nó chỉ đủ để gọi `/verify-2fa` và `/resend-2fa`, hết hạn sau 10 phút.
 
 **"Làm sao biết đã an toàn?"**
 → Chạy mục 10 ở trên, 6 lệnh đều pass. Ngoài ra `npm audit` không còn lỗi high/critical.

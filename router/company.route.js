@@ -1,8 +1,10 @@
 import { Router } from "express";
 import * as companyValidate from "../validates/company.validate.js";
 import * as jobValidate from "../validates/job.validate.js";
+import * as twoFactorValidate from "../validates/twoFactor.validate.js";
 import * as companyController from "../controller/company.controller.js";
 import * as authMiddleware from "../middleware/auth.middleware.js";
+import * as twoFactorMiddleware from "../middleware/twoFactor.middleware.js";
 import * as uploadMiddleware from "../middleware/upload.middleware.js";
 import * as rateLimitMiddleware from "../middleware/rateLimit.middleware.js";
 import * as turnstileMiddleware from "../middleware/turnstile.middleware.js";
@@ -18,11 +20,27 @@ router.post(
   companyController.registerPost
 );
 
+/* Đăng nhập 2 bước, cùng thiết kế với `/user/login` + `/user/verify-2fa`. */
 router.post(
   "/login",
   rateLimitMiddleware.authLimiter,
   companyValidate.loginPost,
   companyController.loginPost
+);
+
+router.post(
+  "/verify-2fa",
+  rateLimitMiddleware.resetLimiter,
+  twoFactorValidate.verifyTwoFactorPost,
+  twoFactorMiddleware.verifyPendingTwoFactor("company"),
+  companyController.verifyTwoFactorPost
+);
+
+router.post(
+  "/resend-2fa",
+  rateLimitMiddleware.resetLimiter,
+  twoFactorMiddleware.verifyPendingTwoFactor("company"),
+  companyController.resendTwoFactorPost
 );
 
 router.patch(

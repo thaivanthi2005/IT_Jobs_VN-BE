@@ -31,7 +31,8 @@ Backend RESTful API cho nền tảng tuyển dụng việc làm IT trực tuyế
 - **Runtime:** Node.js `>= 22.0.0` (ES Modules)
 - **Framework:** Express.js `5.2.1`
 - **Database:** MongoDB Atlas (Mongoose `9.x`)
-- **Authentication:** JSON Web Token (JWT) qua `httpOnly`, `secure`, `sameSite: "lax"` Cookie
+- **Authentication:** JSON Web Token (JWT) qua `httpOnly`, `secure`, `sameSite: "lax"` Cookie + **đăng nhập 2 lớp (OTP email)**
+- **Session security:** `tokenVersion` thu hồi token ngay khi đổi mật khẩu, khoá tài khoản sau 5 lần sai
 - **Media Storage:** Cloudinary (Multer Cloudinary Storage)
 - **Validation & Sanitization:** Joi, MongoDB body sanitization chống NoSQL Injection
 - **Security:** Helmet, Express Rate Limit, CORS Whitelist, CSRF Protection via SameSite Cookies
@@ -95,6 +96,31 @@ Hệ thống được thiết kế theo các tiêu chuẩn bảo mật OWASP:
 | 9 | **Kiểm tra upload nghiêm ngặt** | Giới hạn dung lượng và đuôi file hợp lệ | Tải lên mã độc / Web shell |
 | 10 | **CORS Whitelist** | Chỉ chấp nhận domain Frontend được khai báo | Truy cập trái phép từ domain lạ |
 | 11 | **Bảo mật Container** | Non-root user `node`, `dumb-init` PID 1 | Container escape & lỗi Zombie process |
+| 12 | **Đăng nhập 2 lớp (MFA)** | OTP 8 số gửi qua email, băm bcrypt, hạn 5 phút, dùng một lần | Chiếm tài khoản khi mật khẩu bị lộ |
+| 13 | **Khoá theo tài khoản** | 5 lần sai liên tiếp => khoá 15 phút (`loginAttempts`, `lockUntil`) | Brute-force đổi IP để né rate limit |
+| 14 | **Thu hồi phiên (tokenVersion)** | JWT mang `tv`, so với DB mỗi request; đổi mật khẩu => tăng `tv` | Token bị đánh cắp vẫn dùng được sau khi đổi mật khẩu |
+| 15 | **Tách mục đích token** | `purpose`: `reset` / `2fa-pending` / (rỗng = phiên thật) | Dùng lẫn token giữa các luồng |
+
+### Luồng đăng nhập 2 lớp
+
+```text
+POST /user/login  (hoặc /company/login)
+  ├─ Sai mật khẩu  → tăng loginAttempts; đủ 5 lần ⇒ khoá 15 phút
+  └─ Đúng mật khẩu
+       ├─ Kiểm tra lockUntil trước, đang khoá thì chặn luôn
+       ├─ Xoá loginAttempts, sinh OTP 8 số, băm bcrypt, lưu hạn 5 phút
+       ├─ Gửi OTP qua email
+       └─ Đặt cookie TẠM `pending2fa` (10 phút, purpose="2fa-pending")
+
+POST /user/verify-2fa   (gửi kèm cookie pending2fa)
+  ├─ OTP sai  → tăng attempts; quá 5 lần ⇒ xoá mã, buộc đăng nhập lại
+  └─ OTP đúng → xoá mã, phát cookie phiên `token` thật (mang `tv`)
+```
+
+> Cookie `pending2fa` **không phải** phiên đăng nhập: mọi middleware bảo vệ đều
+> từ chối nó vì có `purpose`. Nhờ vậy kẻ có mật khẩu mà không đọc được email
+> vẫn không vào được bất kỳ API nào.
+
 
 ---
 
@@ -190,7 +216,9 @@ api_secret_image=your_api_secret
 | Phương thức | Endpoint | Quyền hạn | Mô tả |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/user/register` | Public | Đăng ký tài khoản ứng viên |
-| `POST` | `/user/login` | Public | Đăng nhập ứng viên, tạo cookie `token` |
+| `POST` | `/user/login` | Public | **Bước 1/2**: kiểm mật khẩu, gửi mã OTP 8 số về email |
+| `POST` | `/user/verify-2fa` | Public + cookie `pending2fa` | **Bước 2/2**: nhập OTP, nhận cookie phiên `token` |
+| `POST` | `/user/resend-2fa` | Public + cookie `pending2fa` | Gửi lại mã xác minh (mã cũ bị vô hiệu) |
 | `PATCH` | `/user/profile` | User | Cập nhật thông tin cá nhân & avatar |
 | `GET` | `/user/cv/list` | User | Danh sách các hồ sơ CV đã nộp |
 
@@ -198,7 +226,9 @@ api_secret_image=your_api_secret
 | Phương thức | Endpoint | Quyền hạn | Mô tả |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/company/register` | Public | Đăng ký tài khoản nhà tuyển dụng |
-| `POST` | `/company/login` | Public | Đăng nhập nhà tuyển dụng, tạo cookie `token` |
+| `POST` | `/company/login` | Public | **Bước 1/2**: kiểm mật khẩu, gửi mã OTP 8 số về email |
+| `POST` | `/company/verify-2fa` | Public + cookie `pending2fa` | **Bước 2/2**: nhập OTP, nhận cookie phiên `token` |
+| `POST` | `/company/resend-2fa` | Public + cookie `pending2fa` | Gửi lại mã xác minh |
 | `PATCH` | `/company/profile` | Company | Cập nhật thông tin công ty & logo |
 | `POST` | `/company/job/create` | Company | Đăng tin tuyển dụng mới kèm tối đa 8 ảnh |
 | `GET` | `/company/job/list` | Company | Danh sách tin tuyển dụng đã đăng (phân trang) |

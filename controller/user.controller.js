@@ -1,10 +1,26 @@
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import AccountUser from "../model/account-user.model.js";
 import AccountCompany from "../model/account-company.model.js";
 import Job from "../model/job.model.js";
 import CV from "../model/cv.model.js";
-import { getCookieOptions } from "../helper/cookie.helper.js";
+import { issueSession } from "../helper/session.helper.js";
+import {
+  getLockRemainingMs,
+  buildLockMessage,
+  registerFailedLogin,
+  clearLoginAttempts,
+} from "../helper/lockout.helper.js";
+import {
+  createAndSendLoginOtp,
+  verifyLoginOtp,
+  getLoginOtpMessage,
+  maskOtpEmail,
+  isMfaRequired,
+} from "../helper/twoFactor.helper.js";
+import {
+  setPendingCookie,
+  clearPendingCookie,
+} from "../middleware/twoFactor.middleware.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -45,52 +61,183 @@ export const registerPost = async (req, res) => {
   });
 };
 
+/**
+ * [POST] /user/login — BƯỚC 1/2 của đăng nhập.
+ *
+ * Kiểm mật khẩu, sau đó KHÔNG phát phiên ngay mà gửi mã OTP về email và trả về
+ * `requires2FA`. Phiên thật chỉ được phát ở `/user/verify-2fa` khi mã đúng.
+ *
+ * Thông báo lỗi khi sai mật khẩu luôn giống nhau để không dò được email tồn tại.
+ * Bộ đếm sai được gắn với tài khoản (`loginAttempts`) nên đổi IP không né được.
+ */
 export const loginPost = async (req, res) => {
   const { email, password } = req.body;
-
-  const existAccount = await AccountUser.findOne({
-    email: `${email}`.toLowerCase().trim(),
-  });
-
-  // Thông báo chung chung để tránh bị dò email tồn tại trong hệ thống
   const messageLoginFail = "Email hoặc mật khẩu không đúng !";
 
-  if (!existAccount) {
-    res.json({
-      code: "error",
-      message: messageLoginFail,
+  try {
+    const existAccount = await AccountUser.findOne({
+      email: `${email}`.toLowerCase().trim(),
     });
-    return;
-  }
 
-  const isPassValid = await bcrypt.compare(password, `${existAccount.password}`);
-  if (!isPassValid) {
-    res.json({
-      code: "error",
-      message: messageLoginFail,
-    });
-    return;
-  }
-
-  const token = jwt.sign(
-    {
-      id: existAccount.id,
-      email: existAccount.email,
-      role: "user",
-    },
-    `${process.env.JWT_SECRET}`,
-    {
-      algorithm: "HS256",
-      expiresIn: "1d",
+    if (!existAccount) {
+      res.json({
+        code: "error",
+        message: messageLoginFail,
+      });
+      return;
     }
-  );
 
-  res.cookie("token", token, getCookieOptions(24 * 60 * 60 * 1000, req));
+    // Đang bị khoá vì nhập sai quá nhiều lần: chặn trước khi so mật khẩu
+    const remainMs = getLockRemainingMs(existAccount);
+    if (remainMs > 0) {
+      res.json({
+        code: "error",
+        message: buildLockMessage(remainMs),
+      });
+      return;
+    }
 
-  res.json({
-    code: "success",
-    message: "Đăng nhập thành công !",
-  });
+    const isPassValid = await bcrypt.compare(password, `${existAccount.password}`);
+
+    if (!isPassValid) {
+      const result = await registerFailedLogin(AccountUser, existAccount.id);
+
+      // Vừa chạm ngưỡng => thông báo khoá luôn, để người dùng biết vì sao
+      res.json({
+        code: "error",
+        message: result.locked
+          ? buildLockMessage(result.remainMs)
+          : messageLoginFail,
+      });
+      return;
+    }
+
+    // Mật khẩu đúng: mở khoá và xoá bộ đếm
+    await clearLoginAttempts(AccountUser, existAccount.id);
+
+    /* Trường hợp tắt 2FA có chủ đích (MFA_REQUIRED=false): phát phiên ngay.
+       Mặc định luôn bật, nên nhánh này chỉ dùng khi demo offline. */
+    if (!isMfaRequired()) {
+      issueSession(existAccount, "user", req, res);
+      res.json({
+        code: "success",
+        requires2FA: false,
+        message: "Đăng nhập thành công !",
+      });
+      return;
+    }
+
+    // BƯỚC 2: gửi mã xác minh về email
+    const sent = await createAndSendLoginOtp({
+      email: existAccount.email,
+      displayName: existAccount.fullName,
+    });
+
+    if (!sent) {
+      res.json({
+        code: "error",
+        message:
+          "Hệ thống chưa gửi được mã xác minh. Vui lòng thử lại sau hoặc liên hệ hỗ trợ!",
+      });
+      return;
+    }
+
+    // Cookie tạm 10 phút, KHÔNG phải phiên đăng nhập (purpose: 2fa-pending)
+    setPendingCookie(existAccount, "user", req, res);
+
+    res.json({
+      code: "success",
+      requires2FA: true,
+      message:
+        "Mã xác minh đã được gửi tới email của bạn. Vui lòng nhập mã để hoàn tất đăng nhập!",
+      email: maskOtpEmail(existAccount.email),
+    });
+  } catch (error) {
+    console.error("[user-login]", error.message);
+    res.json({
+      code: "error",
+      message: "Không thể đăng nhập. Vui lòng thử lại sau!",
+    });
+  }
+};
+
+/**
+ * [POST] /user/verify-2fa — BƯỚC 2/2 của đăng nhập.
+ *
+ * `verifyPendingTwoFactor("user")` đã xác thực cookie tạm và nạp `req.account`,
+ * nên ở đây chỉ cần kiểm mã. Mã đúng thì phát phiên thật (`token`) kèm
+ * `tokenVersion` hiện tại, đồng thời xoá cookie tạm.
+ */
+export const verifyTwoFactorPost = async (req, res) => {
+  const otp = `${req.body.otp ?? ""}`.trim();
+
+  try {
+    const result = await verifyLoginOtp({
+      email: `${req.account.email}`.toLowerCase().trim(),
+      otp,
+    });
+
+    if (!result.ok) {
+      // Mã sai hết hạn/lượt thì bỏ luôn phiên chờ để buộc đăng nhập lại từ đầu
+      if (result.reason === "missing" || result.reason === "too-many") {
+        clearPendingCookie(req, res);
+      }
+
+      res.json({
+        code: "error",
+        message: getLoginOtpMessage(result.reason),
+      });
+      return;
+    }
+
+    clearPendingCookie(req, res);
+    issueSession(req.account, "user", req, res);
+
+    res.json({
+      code: "success",
+      message: "Đăng nhập thành công !",
+    });
+  } catch (error) {
+    console.error("[user-verify-2fa]", error.message);
+    res.json({
+      code: "error",
+      message: "Không thể xác minh. Vui lòng thử lại sau!",
+    });
+  }
+};
+
+/** [POST] /user/resend-2fa — gửi lại mã khi mã cũ hết hạn hoặc không tới. */
+export const resendTwoFactorPost = async (req, res) => {
+  try {
+    const sent = await createAndSendLoginOtp({
+      email: req.account.email,
+      displayName: req.account.fullName,
+    });
+
+    if (!sent) {
+      res.json({
+        code: "error",
+        message: "Hệ thống chưa gửi được mã xác minh. Vui lòng thử lại sau!",
+      });
+      return;
+    }
+
+    // Gia hạn cookie tạm thêm 10 phút kể từ lần gửi lại
+    setPendingCookie(req.account, "user", req, res);
+
+    res.json({
+      code: "success",
+      requires2FA: true,
+      message: "Đã gửi lại mã xác minh. Vui lòng kiểm tra email!",
+      email: maskOtpEmail(req.account.email),
+    });
+  } catch (error) {
+    console.error("[user-resend-2fa]", error.message);
+    res.json({
+      code: "error",
+      message: "Không thể gửi lại mã. Vui lòng thử lại sau!",
+    });
+  }
 };
 
 export const Profile = async (req, res) => {

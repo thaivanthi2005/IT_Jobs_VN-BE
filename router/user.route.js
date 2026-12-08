@@ -1,7 +1,9 @@
 import { Router } from "express";
 import * as userController from "../controller/user.controller.js";
 import * as userValidate from "../validates/user.validate.js";
+import * as twoFactorValidate from "../validates/twoFactor.validate.js";
 import * as authMiddleware from "../middleware/auth.middleware.js";
+import * as twoFactorMiddleware from "../middleware/twoFactor.middleware.js";
 import * as uploadMiddleware from "../middleware/upload.middleware.js";
 import * as rateLimitMiddleware from "../middleware/rateLimit.middleware.js";
 import * as turnstileMiddleware from "../middleware/turnstile.middleware.js";
@@ -16,11 +18,31 @@ router.post(
   userController.registerPost
 );
 
+/* Đăng nhập 2 bước:
+   1. /login          : kiểm mật khẩu, gửi OTP về email, đặt cookie tạm 10 phút
+   2. /verify-2fa     : kiểm OTP, phát cookie phiên `token` thật
+   `resetLimiter` (10 lần / 15 phút) cho bước 2 vì mỗi lần thử là một lần dò
+   8 chữ số; chặt hơn `authLimiter` để không brute-force được mã. */
 router.post(
   "/login",
   rateLimitMiddleware.authLimiter,
   userValidate.loginPost,
   userController.loginPost
+);
+
+router.post(
+  "/verify-2fa",
+  rateLimitMiddleware.resetLimiter,
+  twoFactorValidate.verifyTwoFactorPost,
+  twoFactorMiddleware.verifyPendingTwoFactor("user"),
+  userController.verifyTwoFactorPost
+);
+
+router.post(
+  "/resend-2fa",
+  rateLimitMiddleware.resetLimiter,
+  twoFactorMiddleware.verifyPendingTwoFactor("user"),
+  userController.resendTwoFactorPost
 );
 
 router.patch(
