@@ -3,8 +3,19 @@
  * Chống bot và spam đăng ký tài khoản liên tục.
  */
 export const verifyTurnstile = async (req, res, next) => {
-  const secretKey =
-    process.env.TURNSTILE_SECRET_KEY || "REDACTED_TURNSTILE_SECRET";
+  /* Không được có giá trị mặc định ở đây. Secret Turnstile là bí mật server-side:
+     ghi thẳng vào code nghĩa là ai đọc repo cũng giả được response captcha và
+     bypass toàn bộ chống bot. Thiếu biến môi trường thì từ chối đăng ký, giống
+     cách index.js đang xử lý với JWT_SECRET (fail closed). */
+  const secretKey = process.env.TURNSTILE_SECRET_KEY;
+
+  if (!secretKey) {
+    console.error("[Turnstile] Thiếu biến môi trường TURNSTILE_SECRET_KEY!");
+    return res.json({
+      code: "error",
+      message: "Không thể xác thực Captcha. Vui lòng thử lại sau!",
+    });
+  }
 
   const token =
     req.body.turnstileToken ||
