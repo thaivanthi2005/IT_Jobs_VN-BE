@@ -1,6 +1,10 @@
 import Job from "../model/job.model.js";
 import AccountCompany from "../model/account-company.model.js";
 import CV from "../model/cv.model.js";
+import {
+  sanitizePlainText,
+  sanitizeRichText,
+} from "../helper/sanitize.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -32,16 +36,18 @@ export const detail = async (req, res) => {
 
     const jobDetail = {
       id: record.id,
-      title: record.title,
+      title: sanitizePlainText(record.title, 200),
       companyName: "",
       salaryMin: record.salaryMin,
       salaryMax: record.salaryMax,
       images: record.images,
-      position: record.position,
-      workingForm: record.workingForm,
+      position: sanitizePlainText(record.position, 100),
+      workingForm: sanitizePlainText(record.workingForm, 100),
       companyAddress: "",
-      technologies: record.technologies,
-      description: record.description,
+      technologies: (record.technologies || []).map((tech) =>
+        sanitizePlainText(tech, 50)
+      ),
+      description: sanitizeRichText(record.description),
       companyLogo: "",
       companyId: record.companyId,
       companyModel: "",
@@ -57,13 +63,22 @@ export const detail = async (req, res) => {
       : null;
 
     if (companyInfo) {
-      jobDetail.companyName = `${companyInfo.companyName || ""}`;
-      jobDetail.companyAddress = `${companyInfo.address || ""}`;
+      jobDetail.companyName = sanitizePlainText(companyInfo.companyName, 200);
+      jobDetail.companyAddress = sanitizePlainText(companyInfo.address, 500);
       jobDetail.companyLogo = `${companyInfo.logo || ""}`;
-      jobDetail.companyModel = `${companyInfo.companyModel || ""}`;
-      jobDetail.companyEmployees = `${companyInfo.companyEmployees || ""}`;
-      jobDetail.companyWorkingTime = `${companyInfo.workingTime || ""}`;
-      jobDetail.companyWorkOvertime = `${companyInfo.workOvertime || ""}`;
+      jobDetail.companyModel = sanitizePlainText(companyInfo.companyModel, 100);
+      jobDetail.companyEmployees = sanitizePlainText(
+        companyInfo.companyEmployees,
+        100
+      );
+      jobDetail.companyWorkingTime = sanitizePlainText(
+        companyInfo.workingTime,
+        100
+      );
+      jobDetail.companyWorkOvertime = sanitizePlainText(
+        companyInfo.workOvertime,
+        100
+      );
     }
 
     res.json({
@@ -85,9 +100,9 @@ export const applyPost = async (req, res) => {
     // Chỉ lưu các trường cần thiết, tránh client gửi kèm field lạ (vd: status, viewed)
     const dataCV = {
       jobId: req.body.jobId,
-      fullName: req.body.fullName,
-      email: req.body.email,
-      phone: req.body.phone,
+      fullName: sanitizePlainText(req.body.fullName, 100),
+      email: sanitizePlainText(req.body.email, 200),
+      phone: sanitizePlainText(req.body.phone, 30),
       fileCV: req.file ? req.file.path : "",
     };
 

@@ -100,6 +100,8 @@ Hệ thống được thiết kế theo các tiêu chuẩn bảo mật OWASP:
 | 13 | **Khoá theo tài khoản** | 5 lần sai liên tiếp => khoá 15 phút (`loginAttempts`, `lockUntil`) | Brute-force đổi IP để né rate limit |
 | 14 | **Thu hồi phiên (tokenVersion)** | JWT mang `tv`, so với DB mỗi request; đổi mật khẩu => tăng `tv` | Token bị đánh cắp vẫn dùng được sau khi đổi mật khẩu |
 | 15 | **Tách mục đích token** | `purpose`: `reset` / `2fa-pending` / (rỗng = phiên thật) | Dùng lẫn token giữa các luồng |
+| 16 | **Chống XSS (Stored + Reflected)** | `helper/sanitize.helper.js` + `middleware/sanitize.middleware.js`: allowlist thẻ, bỏ `on*`, chặn `javascript:`/`data:`, escape email | Chèn mã vào mô tả việc làm / tên công ty (FE render bằng `dangerouslySetInnerHTML`) |
+| 17 | **CSP chặt + HSTS** | `helmet` với `default-src 'none'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY` | Lớp chặn cuối nếu payload lọt qua; clickjacking, SSL-strip |
 
 ### Luồng đăng nhập 2 lớp
 

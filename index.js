@@ -63,10 +63,43 @@ app.use(
   })
 );
 
-// Thiết lập các HTTP header bảo mật (CSP, X-Frame-Options, ...)
+/* Thiết lập các HTTP header bảo mật.
+   CSP tường minh thay vì mặc định của helmet: API này chỉ trả JSON nên không
+   cần tải script/style từ đâu cả. Nếu một payload XSS lọt qua lớp sanitize,
+   `default-src 'none'` chặn luôn việc nạp mã từ nguồn ngoài. Nếu sau này có
+   route trả HTML (ví dụ trang xác nhận), cần nới `default-src` cho đúng nguồn
+   thay vì bỏ CSP. */
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: "cross-origin" },
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'none'"],
+        scriptSrc: ["'none'"], // Không có inline script => chặn XSS reflected
+        styleSrc: ["'none'"],
+        imgSrc: ["'self'", "data:", "https:"], // Ảnh Cloudinary
+        connectSrc: ["'self'"],
+        fontSrc: ["'none'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"], // Chống clickjacking
+        baseUri: ["'none'"],
+        formAction: ["'none'"],
+        // Chỉ nạp qua HTTPS trong 1 năm (kể cả subdomain)
+        upgradeInsecureRequests: [],
+      },
+    },
+    // HSTS: bắt trình duyệt luôn dùng HTTPS, chống SSL-strip
+    strictTransportSecurity: {
+      maxAge: 31536000,
+      includeSubDomains: true,
+      preload: true,
+    },
+    referrerPolicy: { policy: "no-referrer" },
+    // X-Frame-Options đồng bộ với CSP frame-ancestors (chống clickjacking)
+    xFrameOptions: { action: "deny" },
+    // Header cũ của IE, đã lỗi thời và có thể gây hại => tắt hẳn
+    xXssProtection: false,
   })
 );
 
@@ -75,8 +108,8 @@ app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(cookieParser());
 
-// Chặn NoSQL Injection cơ bản
-app.use(sanitizeMiddleware.sanitizeBody);
+// Chặn NoSQL Injection + XSS trên body, query và params
+app.use(sanitizeMiddleware.sanitizeRequest);
 
 // Giới hạn số request để chống spam
 app.use(rateLimitMiddleware.apiLimiter);

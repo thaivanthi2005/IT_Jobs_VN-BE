@@ -4,6 +4,10 @@ import AccountCompany from "../model/account-company.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
 import { isTokenVersionValid } from "../helper/session.helper.js";
 import { PENDING_COOKIE } from "../middleware/twoFactor.middleware.js";
+import {
+  sanitizePlainText,
+  sanitizeRichText,
+} from "../helper/sanitize.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -65,10 +69,10 @@ export const check = async (req, res) => {
 
       const infoUser = {
         id: existAccountUser.id,
-        fullName: existAccountUser.fullName,
+        fullName: sanitizePlainText(existAccountUser.fullName, 100),
         email: existAccountUser.email,
         avatar: existAccountUser.avatar,
-        phone: existAccountUser.phone,
+        phone: sanitizePlainText(existAccountUser.phone, 30),
       };
       res.json({
         code: "success",
@@ -97,17 +101,20 @@ export const check = async (req, res) => {
 
       const infoCompany = {
         id: existAccountCompany.id,
-        companyName: existAccountCompany.companyName,
+        companyName: sanitizePlainText(existAccountCompany.companyName, 200),
         email: existAccountCompany.email,
         city: existAccountCompany.city,
-        address: existAccountCompany.address,
-        companyModel: existAccountCompany.companyModel,
-        companyEmployees: existAccountCompany.companyEmployees,
-        workingTime: existAccountCompany.workingTime,
-        workOvertime: existAccountCompany.workOvertime,
-        description: existAccountCompany.description,
+        address: sanitizePlainText(existAccountCompany.address, 500),
+        companyModel: sanitizePlainText(existAccountCompany.companyModel, 100),
+        companyEmployees: sanitizePlainText(
+          existAccountCompany.companyEmployees,
+          100
+        ),
+        workingTime: sanitizePlainText(existAccountCompany.workingTime, 100),
+        workOvertime: sanitizePlainText(existAccountCompany.workOvertime, 100),
+        description: sanitizeRichText(existAccountCompany.description),
         logo: existAccountCompany.logo,
-        phone: existAccountCompany.phone,
+        phone: sanitizePlainText(existAccountCompany.phone, 30),
       };
       res.json({
         code: "success",

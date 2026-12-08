@@ -1,6 +1,7 @@
 import AccountCompany from "../model/account-company.model.js";
 import City from "../model/city.model.js";
 import Job from "../model/job.model.js";
+import { sanitizePlainText } from "../helper/sanitize.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -67,7 +68,9 @@ export const search = async (req, res) => {
 
     // keyword
     if (req.query.keyword) {
-      const keyword = `${req.query.keyword}`.slice(0, 100); // Giới hạn độ dài từ khóa
+      /* Làm sạch trước khi escape regex: sanitize bỏ thẻ HTML (chống reflected
+         XSS), escapeRegex vô hiệu hoá ký tự regex (chống ReDoS/Regex Injection). */
+      const keyword = sanitizePlainText(req.query.keyword, 100);
       const keywordRegex = new RegExp(escapeRegex(keyword), "i");
       find["$or"] = [
         { title: keywordRegex },
@@ -119,14 +122,16 @@ export const search = async (req, res) => {
       const itemFinal = {
         id: item.id,
         companyLogo: "",
-        title: item.title,
+        title: sanitizePlainText(item.title, 200),
         companyName: "",
         salaryMin: item.salaryMin,
         salaryMax: item.salaryMax,
-        position: item.position,
-        workingForm: item.workingForm,
+        position: sanitizePlainText(item.position, 100),
+        workingForm: sanitizePlainText(item.workingForm, 100),
         companyCity: "",
-        technologies: item.technologies,
+        technologies: (item.technologies || []).map((tech) =>
+          sanitizePlainText(tech, 50)
+        ),
       };
 
       if (isValidId(item.companyId)) {
@@ -136,7 +141,10 @@ export const search = async (req, res) => {
 
         if (companyInfo) {
           itemFinal.companyLogo = companyInfo.logo || "";
-          itemFinal.companyName = companyInfo.companyName || "";
+          itemFinal.companyName = sanitizePlainText(
+            companyInfo.companyName,
+            200
+          );
 
           if (isValidId(companyInfo.city)) {
             const citys = await City.findOne({

@@ -22,10 +22,39 @@ import {
   setPendingCookie,
   clearPendingCookie,
 } from "../middleware/twoFactor.middleware.js";
+import {
+  sanitizePlainText,
+  sanitizeRichText,
+} from "../helper/sanitize.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
 const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
+
+/**
+ * Field mô tả dài được phép chứa HTML định dạng (xuống dòng, danh sách, in đậm).
+ * Mọi field khác là text thuần nên bị bỏ hết thẻ.
+ * Dùng chung cho lúc GHI và lúc ĐỌC: dữ liệu cũ trong DB (lưu trước khi bật
+ * sanitize) vẫn được làm sạch khi trả ra client.
+ */
+const RICH_TEXT_FIELDS = new Set(["description"]);
+
+/** Làm sạch từng field chuỗi; field không phải chuỗi giữ nguyên. */
+const cleanFields = (data) => {
+  const output = {};
+  for (const key of Object.keys(data)) {
+    const value = data[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string") {
+      output[key] = value;
+      continue;
+    }
+    output[key] = RICH_TEXT_FIELDS.has(key)
+      ? sanitizeRichText(value)
+      : sanitizePlainText(value, 500);
+  }
+  return output;
+};
 
 /**
  * Turns whatever the form posted into a clean list of technology names.
@@ -41,7 +70,9 @@ const splitTechnologies = (value) =>
     .filter(Boolean);
 
 export const registerPost = async (req, res) => {
-  const { companyName, password } = req.body;
+  const password = req.body.password;
+  // Tên công ty hiển thị công khai => lưu dạng text thuần, không chứa thẻ
+  const companyName = sanitizePlainText(req.body.companyName, 200);
   // Chuẩn hóa email để tránh trùng lặp do hoa/thường
   const email = `${req.body.email}`.toLowerCase().trim();
 
@@ -259,8 +290,12 @@ export const profilePatch = async (req, res) => {
     }
   }
 
+  /* Làm sạch theo loại field: tên/địa chỉ/SĐT là text thuần, mô tả giữ HTML
+     định dạng nhưng bỏ script/iframe/on*. */
+  const cleanedUpdate = cleanFields(dataUpdate);
+
   if (req.file) {
-    dataUpdate.logo = req.file.path;
+    cleanedUpdate.logo = req.file.path;
   }
 
   if (!isValidId(req.account?.id)) {
@@ -275,7 +310,7 @@ export const profilePatch = async (req, res) => {
     {
       _id: req.account.id,
     },
-    dataUpdate
+    cleanedUpdate
   );
 
   res.json({
@@ -288,13 +323,17 @@ export const jobCreate = async (req, res) => {
   try {
     const dataJob = {
       companyId: req.account.id, // Luôn lấy theo token, không tin dữ liệu client gửi
-      title: req.body.title,
+      title: sanitizePlainText(req.body.title, 200),
       salaryMin: req.body.salaryMin ? parseInt(req.body.salaryMin) : 0,
       salaryMax: req.body.salaryMax ? parseInt(req.body.salaryMax) : 0,
-      position: req.body.position,
-      workingForm: req.body.workingForm,
-      technologies: splitTechnologies(req.body.technologies),
-      description: req.body.description,
+      position: sanitizePlainText(req.body.position, 100),
+      workingForm: sanitizePlainText(req.body.workingForm, 100),
+      /* Tên công nghệ là nhãn hiển thị: bỏ thẻ để một tag không chèn được mã vào
+         mọi trang danh sách việc làm. */
+      technologies: splitTechnologies(req.body.technologies)
+        .map((item) => sanitizePlainText(item, 50))
+        .filter(Boolean),
+      description: sanitizeRichText(req.body.description),
       images: [],
     };
 
@@ -368,14 +407,16 @@ export const jobList = async (req, res) => {
       dataFinal.push({
         id: item.id,
         companyLogo: req.account.logo || "",
-        title: item.title,
-        companyName: req.account.companyName || "",
+        title: sanitizePlainText(item.title, 200),
+        companyName: sanitizePlainText(req.account.companyName, 200),
         salaryMin: item.salaryMin,
         salaryMax: item.salaryMax,
-        position: item.position,
-        workingForm: item.workingForm,
+        position: sanitizePlainText(item.position, 100),
+        workingForm: sanitizePlainText(item.workingForm, 100),
         companyCity: city?.name || "",
-        technologies: item.technologies,
+        technologies: (item.technologies || []).map((tech) =>
+          sanitizePlainText(tech, 50)
+        ),
       });
     }
 
@@ -419,10 +460,24 @@ export const editJob = async (req, res) => {
       return;
     }
 
+    /* Trả từng field đã làm sạch thay vì cả document: document có thể chứa dữ
+       liệu cũ (lưu trước khi bật sanitize) hoặc field nội bộ không cần cho FE. */
     res.json({
       code: "success",
       message: "Thành công!",
-      jobDetail: jobDetail,
+      jobDetail: {
+        id: jobDetail.id,
+        title: sanitizePlainText(jobDetail.title, 200),
+        salaryMin: jobDetail.salaryMin,
+        salaryMax: jobDetail.salaryMax,
+        position: sanitizePlainText(jobDetail.position, 100),
+        workingForm: sanitizePlainText(jobDetail.workingForm, 100),
+        technologies: (jobDetail.technologies || []).map((tech) =>
+          sanitizePlainText(tech, 50)
+        ),
+        description: sanitizeRichText(jobDetail.description),
+        images: jobDetail.images || [],
+      },
     });
   } catch (error) {
     console.error(error);
@@ -459,13 +514,15 @@ export const editJobPatch = async (req, res) => {
     }
 
     const dataUpdate = {
-      title: req.body.title,
+      title: sanitizePlainText(req.body.title, 200),
       salaryMin: req.body.salaryMin ? parseInt(req.body.salaryMin) : 0,
       salaryMax: req.body.salaryMax ? parseInt(req.body.salaryMax) : 0,
-      position: req.body.position,
-      workingForm: req.body.workingForm,
-      technologies: splitTechnologies(req.body.technologies),
-      description: req.body.description,
+      position: sanitizePlainText(req.body.position, 100),
+      workingForm: sanitizePlainText(req.body.workingForm, 100),
+      technologies: splitTechnologies(req.body.technologies)
+        .map((item) => sanitizePlainText(item, 50))
+        .filter(Boolean),
+      description: sanitizeRichText(req.body.description),
       /* Keep the images already on the job. The previous version started from an
          empty array, so saving the form without uploading new pictures erased
          every image the employer had attached. */
@@ -585,7 +642,7 @@ export const list = async (req, res) => {
     const dataItemFinal = {
       id: item.id,
       logo: item.logo,
-      companyName: item.companyName,
+      companyName: sanitizePlainText(item.companyName, 200),
       cityName: "",
       totalJob: 0,
     };
@@ -633,16 +690,18 @@ export const detail = async (req, res) => {
     }
 
     // Thông tin công ty
+    /* Làm sạch cả lúc ĐỌC: dữ liệu lưu trước khi bật sanitize vẫn nằm trong DB,
+       nên chuỗi trả ra client phải được làm sạch lại (defense in depth). */
     const companyDetail = {
       id: record.id,
       logo: record.logo || "",
-      companyName: record.companyName || "",
-      address: record.address || "",
-      companyModel: record.companyModel || "",
-      companyEmployees: record.companyEmployees || "",
-      workingTime: record.workingTime || "",
-      workOvertime: record.workOvertime || "",
-      description: record.description || "",
+      companyName: sanitizePlainText(record.companyName, 200),
+      address: sanitizePlainText(record.address, 500),
+      companyModel: sanitizePlainText(record.companyModel, 100),
+      companyEmployees: sanitizePlainText(record.companyEmployees, 100),
+      workingTime: sanitizePlainText(record.workingTime, 100),
+      workOvertime: sanitizePlainText(record.workOvertime, 100),
+      description: sanitizeRichText(record.description),
     };
 
     // Danh sách việc làm
@@ -664,14 +723,16 @@ export const detail = async (req, res) => {
       dataFinal.push({
         id: item.id,
         companyLogo: record.logo || "",
-        title: item.title,
-        companyName: record.companyName || "",
+        title: sanitizePlainText(item.title, 200),
+        companyName: sanitizePlainText(record.companyName, 200),
         salaryMin: item.salaryMin,
         salaryMax: item.salaryMax,
-        position: item.position,
-        workingForm: item.workingForm,
+        position: sanitizePlainText(item.position, 100),
+        workingForm: sanitizePlainText(item.workingForm, 100),
         companyCity: city?.name || "",
-        technologies: item.technologies,
+        technologies: (item.technologies || []).map((tech) =>
+          sanitizePlainText(tech, 50)
+        ),
       });
     }
 
@@ -714,9 +775,9 @@ export const listCV = async (req, res) => {
       const dataItemFinal = {
         id: item.id,
         jobTitle: "",
-        fullName: item.fullName,
-        email: item.email,
-        phone: item.phone,
+        fullName: sanitizePlainText(item.fullName, 100),
+        email: sanitizePlainText(item.email, 200),
+        phone: sanitizePlainText(item.phone, 30),
         jobSalaryMin: 0,
         jobSalaryMax: 0,
         jobPosition: "",
@@ -733,11 +794,14 @@ export const listCV = async (req, res) => {
       }
 
       if (infoJob) {
-        dataItemFinal.jobTitle = infoJob.title || "";
+        dataItemFinal.jobTitle = sanitizePlainText(infoJob.title, 200);
         dataItemFinal.jobSalaryMin = parseInt(`${infoJob.salaryMin}`) || 0;
         dataItemFinal.jobSalaryMax = parseInt(`${infoJob.salaryMax}`) || 0;
-        dataItemFinal.jobPosition = infoJob.position || "";
-        dataItemFinal.jobWorkingForm = infoJob.workingForm || "";
+        dataItemFinal.jobPosition = sanitizePlainText(infoJob.position, 100);
+        dataItemFinal.jobWorkingForm = sanitizePlainText(
+          infoJob.workingForm,
+          100
+        );
       }
 
       dataFinal.push(dataItemFinal);
@@ -797,20 +861,22 @@ export const detailCV = async (req, res) => {
     }
 
     const dataFinalCV = {
-      fullName: infoCV.fullName,
-      email: infoCV.email,
-      phone: infoCV.phone,
+      fullName: sanitizePlainText(infoCV.fullName, 100),
+      email: sanitizePlainText(infoCV.email, 200),
+      phone: sanitizePlainText(infoCV.phone, 30),
       fileCV: infoCV.fileCV,
     };
 
     const dataFinalJob = {
       id: infoJob.id,
-      title: infoJob.title,
+      title: sanitizePlainText(infoJob.title, 200),
       salaryMin: infoJob.salaryMin,
       salaryMax: infoJob.salaryMax,
-      position: infoJob.position,
-      workingForm: infoJob.workingForm,
-      technologies: infoJob.technologies,
+      position: sanitizePlainText(infoJob.position, 100),
+      workingForm: sanitizePlainText(infoJob.workingForm, 100),
+      technologies: (infoJob.technologies || []).map((tech) =>
+        sanitizePlainText(tech, 50)
+      ),
     };
 
     // Cập nhật trạng thái thành đã xem

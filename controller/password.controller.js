@@ -6,6 +6,7 @@ import AccountCompany from "../model/account-company.model.js";
 import ForgotPassword from "../model/forgot-password.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
 import { sendMail, generateOtp } from "../helper/mail.helper.js";
+import { escapeHtml } from "../helper/sanitize.helper.js";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
 const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
@@ -89,7 +90,7 @@ export const forgotPasswordPost = async (req, res) => {
     const html = `
       <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0f172a">
         <h2 style="margin:0 0 8px;font-size:20px">Đặt lại mật khẩu ITJobs</h2>
-        <p style="margin:0 0 16px;color:#475569">Xin chào <b>${name}</b>,</p>
+        <p style="margin:0 0 16px;color:#475569">Xin chào <b>${escapeHtml(name)}</b>,</p>
         <p style="margin:0 0 12px">Mã xác thực của bạn là:</p>
         <p style="margin:0 0 16px;font-size:30px;font-weight:800;letter-spacing:8px;color:#0369a1">${otp}</p>
         <p style="margin:0 0 8px">Mã có hiệu lực trong <b>5 phút</b> và chỉ dùng được một lần.</p>

@@ -321,6 +321,35 @@ Nếu bạn dùng email thật + mật khẩu thật để test rồi deploy, ai
 | CSRF token riêng | Đã có `sameSite: "lax"` chống được mức cơ bản |
 | TOTP Authenticator (Google Authenticator) | Đã có **MFA qua OTP email** — cùng mục đích, không cần thêm app |
 | Redis để lưu rate-limit | Bộ nhớ RAM hiện tại đủ (1 instance) |
+| Thư viện `sanitize-html` / `DOMPurify` | Đã tự viết `helper/sanitize.helper.js` (allowlist thẻ, không thêm dependency) |
+
+---
+
+## 9b. Chống XSS — cách dự án đang làm
+
+### Vì sao backend phải xử lý
+Cookie `httpOnly` chỉ chặn việc **đọc** token bằng JavaScript. Nó **không** chặn
+Stored XSS: kẻ tấn công vẫn gửi request thay người dùng (đổi mật khẩu, nộp CV,
+đọc dữ liệu hiển thị). Frontend render mô tả công việc / mô tả công ty bằng
+`dangerouslySetInnerHTML`, nên dữ liệu bẩn trong DB là một lỗ hổng thật.
+
+### Ba lớp
+| Lớp | File | Làm gì |
+|---|---|---|
+| 1. Chuẩn hoá đầu vào | `middleware/sanitize.middleware.js` | `sanitizeRequest` làm sạch **body + query** cho mọi request; `sanitizeMultipartBody` gắn **sau multer** (multipart chưa từng đi qua lớp app-level); `sanitizeParams` gắn trong `validateObjectId` để lọc `:id` |
+| 2. Allowlist khi ghi/đọc | `helper/sanitize.helper.js` | `sanitizePlainText` (bỏ hết thẻ) cho họ tên, tên công ty, chức vụ…; `sanitizeRichText` (giữ `p,b,i,ul,li,a…`) cho `description`; `escapeHtml` cho template email OTP |
+| 3. Chặn cuối ở trình duyệt | `index.js` (helmet) | `default-src 'none'`, `script-src 'none'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
+
+### Test
+```bash
+node test/xss.sanitize.test.js      # 59 case: 16 payload XSS x 3 hàm + nội dung hợp lệ
+node test/xss.middleware.test.js    # 14 case: body/query/params qua Express thật
+```
+
+### Lưu ý khi thêm field mới
+Field chuỗi mới **phải** đi qua `sanitizePlainText` / `sanitizeRichText` ở cả chỗ
+ghi và chỗ đọc. Thêm tên field mô tả mới vào `RICH_TEXT_FIELDS` trong
+`controller/company.controller.js` nếu Frontend render nó bằng HTML.
 
 ---
 
@@ -378,6 +407,12 @@ Dùng bảng này để viết phần "Giải pháp bảo mật" trong báo cáo
 | Brute-force đổi IP để né rate limit | `helper/lockout.helper.js` | khoá theo TÀI KHOẢN: 5 lần sai => 15 phút (`loginAttempts`, `lockUntil`) |
 | Token bị đánh cắp vẫn dùng được sau khi đổi mật khẩu | `helper/session.helper.js` + `tokenVersion` | JWT mang `tv`, so với DB mỗi request; đổi mật khẩu `$inc` => token cũ bị từ chối ngay |
 | Dùng lẫn token giữa các luồng | `middleware/auth.middleware.js` | `purpose`: `reset` / `2fa-pending` bị từ chối như phiên thật |
+| Stored XSS trong mô tả việc làm / tên công ty | `helper/sanitize.helper.js` + `controller/*.controller.js` | `sanitizeRichText` (allowlist thẻ, bỏ `on*`, chặn `javascript:`/`data:`) khi GHI và khi ĐỌC |
+| Reflected XSS qua `?keyword=` | `middleware/sanitize.middleware.js` | `sanitizeRequest` làm sạch cả `req.query`, không chỉ body |
+| XSS qua form upload (multipart) | `middleware/sanitize.middleware.js` | `sanitizeMultipartBody` gắn SAU multer |
+| XSS qua `:id` trên URL | `middleware/validateObjectId.middleware.js` | gọi `sanitizeParams` trước khi kiểm `ObjectId.isValid` |
+| Chèn thẻ vào email OTP | `helper/twoFactor.helper.js` + `controller/password.controller.js` | `escapeHtml()` cho họ tên / tên công ty trong template mail |
+| Script chạy nếu payload lọt qua | `index.js` | CSP `default-src 'none'` + `script-src 'none'` + `frame-ancestors 'none'` |
 
 ---
 

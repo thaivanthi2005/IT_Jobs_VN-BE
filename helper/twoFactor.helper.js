@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import ForgotPassword from "../model/forgot-password.model.js";
 import { sendMail, generateOtp } from "./mail.helper.js";
+import { escapeHtml } from "./sanitize.helper.js";
 
 /**
  * MFA bước 2: xác minh bằng mã OTP gửi về email (email-based 2FA).
@@ -35,16 +36,22 @@ const maskEmail = (email) => {
   return `${visible}${"*".repeat(Math.max(1, name.length - visible.length))}@${domain}`;
 };
 
-const buildOtpMailHtml = (name, otp) => `
+const buildOtpMailHtml = (name, otp) => {
+  /* `name` là họ tên / tên công ty do người dùng nhập. Nhúng thẳng vào HTML của
+     email là chèn được thẻ vào hộp thư người nhận (email HTML injection), nên
+     phải escape trước. `otp` do server sinh (toàn chữ số) nên an toàn. */
+  const safeName = escapeHtml(name);
+  return `
   <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0f172a">
     <h2 style="margin:0 0 8px;font-size:20px">Mã xác minh đăng nhập ITJobs</h2>
-    <p style="margin:0 0 16px;color:#475569">Xin chào <b>${name}</b>,</p>
+    <p style="margin:0 0 16px;color:#475569">Xin chào <b>${safeName}</b>,</p>
     <p style="margin:0 0 12px">Có một lần đăng nhập vào tài khoản của bạn. Nhập mã sau để hoàn tất:</p>
     <p style="margin:0 0 16px;font-size:30px;font-weight:800;letter-spacing:8px;color:#0369a1">${otp}</p>
     <p style="margin:0 0 8px">Mã có hiệu lực trong <b>5 phút</b> và chỉ dùng được một lần.</p>
     <p style="margin:0;color:#64748b;font-size:13px">Nếu không phải bạn, hãy đổi mật khẩu ngay: mật khẩu của bạn có thể đã bị lộ.</p>
   </div>
 `;
+};
 
 /**
  * Sinh mã mới và gửi về email. Mã cũ của cùng email (purpose login-2fa) bị xoá

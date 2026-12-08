@@ -6,6 +6,7 @@ import * as authMiddleware from "../middleware/auth.middleware.js";
 import * as twoFactorMiddleware from "../middleware/twoFactor.middleware.js";
 import * as uploadMiddleware from "../middleware/upload.middleware.js";
 import * as rateLimitMiddleware from "../middleware/rateLimit.middleware.js";
+import * as sanitizeMiddleware from "../middleware/sanitize.middleware.js";
 import * as turnstileMiddleware from "../middleware/turnstile.middleware.js";
 
 const router = Router();
@@ -50,6 +51,7 @@ router.patch(
   authMiddleware.verifyTokenUser,
   rateLimitMiddleware.uploadLimiter,
   uploadMiddleware.image_parser.single("avatar"),
+  sanitizeMiddleware.sanitizeMultipartBody,
   userController.Profile
 );
 

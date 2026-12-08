@@ -21,13 +21,16 @@ import {
   setPendingCookie,
   clearPendingCookie,
 } from "../middleware/twoFactor.middleware.js";
+import { sanitizePlainText } from "../helper/sanitize.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
 const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
 
 export const registerPost = async (req, res) => {
-  const { fullName, password } = req.body;
+  const password = req.body.password;
+  // Họ tên hiển thị công khai => lưu dạng text thuần, không chứa thẻ
+  const fullName = sanitizePlainText(req.body.fullName, 100);
   // Chuẩn hóa email để tránh trùng lặp do hoa/thường
   const email = `${req.body.email}`.toLowerCase().trim();
 
@@ -252,13 +255,13 @@ export const Profile = async (req, res) => {
 
     // Chỉ cho phép cập nhật các trường hồ sơ, tránh ghi đè email/password/_id
     const dataUpdate = {
-      fullName: req.body.fullName,
-      phone: req.body.phone,
+      fullName: sanitizePlainText(req.body.fullName, 100),
+      phone: sanitizePlainText(req.body.phone, 30),
     };
 
-    // Bỏ các trường không được gửi lên
+    // Bỏ các trường client không gửi lên (khác với gửi chuỗi rỗng để xoá trắng)
     for (const key of Object.keys(dataUpdate)) {
-      if (dataUpdate[key] === undefined) delete dataUpdate[key];
+      if (req.body[key] === undefined) delete dataUpdate[key];
     }
 
     if (req.file) {
@@ -317,11 +320,14 @@ export const listCV = async (req, res) => {
       }
 
       if (infoJob) {
-        dataItemFinal.jobTitle = infoJob.title || "";
+        dataItemFinal.jobTitle = sanitizePlainText(infoJob.title, 200);
         dataItemFinal.jobSalaryMin = parseInt(`${infoJob.salaryMin}`) || 0;
         dataItemFinal.jobSalaryMax = parseInt(`${infoJob.salaryMax}`) || 0;
-        dataItemFinal.jobPosition = infoJob.position || "";
-        dataItemFinal.jobWorkingForm = infoJob.workingForm || "";
+        dataItemFinal.jobPosition = sanitizePlainText(infoJob.position, 100);
+        dataItemFinal.jobWorkingForm = sanitizePlainText(
+          infoJob.workingForm,
+          100
+        );
 
         const infoCompany = isValidId(infoJob.companyId)
           ? await AccountCompany.findOne({
@@ -330,7 +336,10 @@ export const listCV = async (req, res) => {
           : null;
 
         if (infoCompany) {
-          dataItemFinal.companyName = infoCompany.companyName || "";
+          dataItemFinal.companyName = sanitizePlainText(
+            infoCompany.companyName,
+            200
+          );
           dataFinal.push(dataItemFinal);
         }
       }
