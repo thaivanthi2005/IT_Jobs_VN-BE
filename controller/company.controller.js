@@ -190,7 +190,7 @@ export const loginPost = async (req, res) => {
       return;
     }
 
-    setPendingCookie(existAccount, "company", req, res);
+    const pendingToken = setPendingCookie(existAccount, "company", req, res);
 
     res.json({
       code: "success",
@@ -198,6 +198,9 @@ export const loginPost = async (req, res) => {
       message:
         "Mã xác minh đã được gửi tới email của bạn. Vui lòng nhập mã để hoàn tất đăng nhập!",
       email: maskOtpEmail(existAccount.email),
+      /* Trả token chờ 2FA trong body: khi FE và API khác site, trình duyệt chặn
+         cookie SameSite=Lax nên bước 2 không nhận lại được cookie. */
+      pendingToken,
     });
   } catch (error) {
     console.error("[company-login]", error.message);
@@ -266,13 +269,14 @@ export const resendTwoFactorPost = async (req, res) => {
       return;
     }
 
-    setPendingCookie(req.account, "company", req, res);
+    const pendingToken = setPendingCookie(req.account, "company", req, res);
 
     res.json({
       code: "success",
       requires2FA: true,
       message: "Đã gửi lại mã xác minh. Vui lòng kiểm tra email!",
       email: maskOtpEmail(req.account.email),
+      pendingToken,
     });
   } catch (error) {
     console.error("[company-resend-2fa]", error.message);

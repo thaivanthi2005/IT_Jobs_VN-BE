@@ -23,6 +23,11 @@ const otpSchema = Joi.string()
 export const verifyTwoFactorPost = (req, res, next) => {
   const schema = Joi.object({
     otp: otpSchema,
+    /* Token chờ 2FA do bước 1 trả về trong body. Phải khai báo ở đây, nếu không
+       Joi (mặc định `allowUnknown: false`) từ chối cả request với lỗi
+       `"pendingToken" is not allowed` — đúng lỗi làm bước 2 không chạy được khi
+       FE và API khác site (cookie bị chặn nên FE phải gửi token trong body). */
+    pendingToken: Joi.string().optional().allow(""),
   });
 
   const { error, value } = schema.validate(req.body);

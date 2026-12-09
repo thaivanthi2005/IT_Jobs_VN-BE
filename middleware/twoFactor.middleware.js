@@ -40,12 +40,43 @@ export const clearPendingCookie = (req, res) => {
 const MODELS = { user: AccountUser, company: AccountCompany };
 
 /**
+ * Lấy token chờ 2FA từ request, theo thứ tự ưu tiên:
+ *  1. `pendingToken` trong body  — FE gửi lại token nhận được ở bước 1.
+ *  2. Cookie `pending2fa`        — đường dự phòng cho client cũ / cùng site.
+ *  3. Header `Authorization: Bearer` — cho app mobile hoặc client không dùng cookie.
+ *
+ * Vì sao cần (1): cookie đặt bởi `api.devjobs.click` là cookie của host API. Khi
+ * FE chạy ở `localhost:3000` hoặc một site khác, request `fetch` sang API là
+ * cross-site nên trình duyệt coi `pending2fa` (SameSite=Lax) là third-party
+ * cookie và KHÔNG gửi lại ở bước 2 — server báo "Phiên xác minh đã hết hạn" dù
+ * người dùng vừa nhập đúng mật khẩu và nhận được mã. Token trong body không bị
+ * ràng buộc đó nên luồng chạy được ở mọi cấu hình tên miền.
+ *
+ * Token này KHÔNG phải phiên đăng nhập: vẫn mang `purpose: "2fa-pending"`, hạn
+ * 10 phút, và chỉ đủ để gọi /verify-2fa + /resend-2fa — vẫn phải có mã OTP.
+ */
+const readPendingToken = (req) => {
+  const fromBody = req.body?.pendingToken;
+  if (typeof fromBody === "string" && fromBody.trim()) return fromBody.trim();
+
+  const fromCookie = req.cookies?.[PENDING_COOKIE];
+  if (typeof fromCookie === "string" && fromCookie) return fromCookie;
+
+  const auth = req.headers?.authorization;
+  if (typeof auth === "string" && auth.startsWith("Bearer ")) {
+    return auth.slice(7).trim();
+  }
+
+  return "";
+};
+
+/**
  * Xác thực cookie tạm và nạp tài khoản vào `req.account` cho bước 2.
  * `role` do route quy định, không đọc từ token, nên token của ứng viên không
  * dùng được ở route của nhà tuyển dụng.
  */
 export const verifyPendingTwoFactor = (role) => async (req, res, next) => {
-  const token = req.cookies?.[PENDING_COOKIE];
+  const token = readPendingToken(req);
 
   if (!token) {
     res.json({
