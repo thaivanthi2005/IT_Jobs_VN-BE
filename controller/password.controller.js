@@ -70,7 +70,10 @@ export const forgotPasswordPost = async (req, res) => {
     }
 
     // Vô hiệu hoá mọi mã cũ còn hiệu lực của email này: chỉ mã mới nhất dùng được.
-    await ForgotPassword.deleteMany({ email });
+    /* CHỈ xoá mã của luồng đặt lại mật khẩu (purpose: "reset"). Bản ghi
+       `login-2fa` là mã đang chờ ở bước 2 của đăng nhập — xoá nó sẽ làm người
+       dùng đang nhập OTP đăng nhập bị báo "mã không đúng/hết hạn" dù vừa nhận. */
+    await ForgotPassword.deleteMany({ email, purpose: OTP_PURPOSE_RESET });
 
     const otp = generateOtp(8);
     const otpHash = await bcrypt.hash(otp, 10);
@@ -103,7 +106,7 @@ export const forgotPasswordPost = async (req, res) => {
     // Gửi mail lỗi (SMTP chưa cấu hình, sai App Password): báo thật để người dùng
     // không ngồi chờ một email không bao giờ tới. Vẫn xoá OTP vừa tạo.
     if (!sent) {
-      await ForgotPassword.deleteMany({ email });
+      await ForgotPassword.deleteMany({ email, purpose: OTP_PURPOSE_RESET });
       res.json({
         code: "error",
         message: "Hệ thống chưa gửi được email. Vui lòng thử lại sau hoặc liên hệ hỗ trợ!",
@@ -127,10 +130,15 @@ export const forgotPasswordPost = async (req, res) => {
  * nếu ai đó cố dùng như phiên làm việc bình thường.
  */
 export const verifyOtpPost = async (req, res) => {
-  const email = normalizeEmail(req.body.email);
   const otp = `${req.body.otp ?? ""}`.trim();
 
   try {
+    /* Luôn chuẩn hoá email về lowercase: bản ghi đăng ký được lưu bằng lowercase
+       (registerPost hạ chữ), nên nếu người dùng gõ "A@Gmail.com" thì
+       findOne({ email }) với chuỗi gốc sẽ KHÔNG tìm thấy tài khoản và báo
+       "Tài khoản không tồn tại" dù email hoàn toàn đúng. */
+    const email = normalizeEmail(req.body.email);
+
     const record = await ForgotPassword.findOne({
       email,
       purpose: OTP_PURPOSE_RESET,

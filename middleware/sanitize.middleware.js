@@ -10,8 +10,30 @@ import { removeDangerousMarkup } from "../helper/sanitize.helper.js";
  *
  * Làm sạch CẢ body, query và params: trước đây chỉ có body, nên
  * `?keyword=<img src=x onerror=alert(1)>` vẫn đi thẳng vào DB/response.
+ *
+ * Các field KHÔNG được chạy qua bộ lọc XSS (xem `RAW_STRING_FIELDS` bên dưới).
  */
-const sanitizeValue = (value) => {
+/**
+ * Các field KHÔNG được chạy qua bộ lọc XSS.
+ *
+ * Lý do: bộ lọc `removeDangerousMarkup` xoá chuỗi `javascript:`, `vbscript:`,
+ * `data:text/html` ở bất kỳ đâu trong chuỗi. Mật khẩu là dữ liệu đối chiếu
+ * bcrypt — sửa một ký tự là hash không khớp, tài khoản đúng mật khẩu vẫn bị
+ * báo "sai mật khẩu". Ví dụ thật: `Myjavascript:pass1` bị cắt thành `Mypass1`.
+ *
+ * Các field này vẫn đi qua lớp chống NoSQL Injection (bỏ key `$`/`.`) và vẫn
+ * được validate bằng Joi ở tầng route, nên không nới lỏng bảo mật: mật khẩu
+ * chỉ được so sánh bằng bcrypt, không bao giờ render ra HTML.
+ */
+const RAW_STRING_FIELDS = new Set([
+  "password",
+  "currentPassword",
+  "newPassword",
+  "confirmPassword",
+  "otp",
+]);
+
+const sanitizeValue = (value, fieldName = "") => {
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeValue(item));
   }
@@ -21,12 +43,16 @@ const sanitizeValue = (value) => {
     for (const key of Object.keys(value)) {
       // Key bắt đầu bằng "$" hoặc chứa "." là đặc trưng của toán tử MongoDB
       if (key.startsWith("$") || key.includes(".")) continue;
-      dataFinal[key] = sanitizeValue(value[key]);
+      dataFinal[key] = sanitizeValue(value[key], key);
     }
     return dataFinal;
   }
 
   if (typeof value === "string") {
+    // Giữ nguyên mật khẩu/OTP: chỉ cắt ký tự null, không đụng nội dung.
+    if (RAW_STRING_FIELDS.has(fieldName)) {
+      return value.replace(/\u0000/g, "");
+    }
     return removeDangerousMarkup(value);
   }
 

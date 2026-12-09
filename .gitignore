@@ -4,4 +4,5 @@ node_modules
 *.log
 # Output tạm của các script test
 test/*-result.txt
+test/*.result.txt
 

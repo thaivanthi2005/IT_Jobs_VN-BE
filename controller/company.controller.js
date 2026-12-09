@@ -98,7 +98,20 @@ export const registerPost = async (req, res) => {
     password: hashedPass,
   });
 
-  await newAccount.save();
+  /* Bắt lỗi trùng key ở tầng DB (E11000) do unique index trên email, cho
+     trường hợp hai request đăng ký cùng email gửi song song. */
+  try {
+    await newAccount.save();
+  } catch (error) {
+    if (error?.code === 11000) {
+      res.json({
+        code: "error",
+        message: "Email đã tồn tại",
+      });
+      return;
+    }
+    throw error;
+  }
 
   res.json({
     code: "success",
@@ -197,7 +210,7 @@ export const loginPost = async (req, res) => {
 
 /**
  * [POST] /company/verify-2fa — BƯỚC 2/2 của đăng nhập nhà tuyển dụng.
- * `verifyPendingTwoFactor("company")` đã nạp `req.account` từ lesson cookie tạm.
+ * `verifyPendingTwoFactor("company")` đã nạp `req.account` từ cookie tạm.
  */
 export const verifyTwoFactorPost = async (req, res) => {
   const otp = `${req.body.otp ?? ""}`.trim();
@@ -242,6 +255,7 @@ export const resendTwoFactorPost = async (req, res) => {
     const sent = await createAndSendLoginOtp({
       email: req.account.email,
       displayName: req.account.companyName,
+      force: true,
     });
 
     if (!sent) {

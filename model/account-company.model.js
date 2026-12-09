@@ -3,7 +3,9 @@ import mongoose from "mongoose";
 const schema = new mongoose.Schema(
   {
     companyName: String,
-    email: String,
+    /* Unique index trên email: chặn hai tài khoản công ty trùng email khi hai
+       request đăng ký gửi song song (controller chỉ kiểm tra trước khi tạo). */
+    email: { type: String, unique: true, index: true },
     password: String,
     city: String,
     address: String,

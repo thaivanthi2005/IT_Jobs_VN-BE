@@ -26,14 +26,14 @@ router.post(
    8 chữ số; chặt hơn `authLimiter` để không brute-force được mã. */
 router.post(
   "/login",
-  rateLimitMiddleware.authLimiter,
+  rateLimitMiddleware.loginLimiter,
   userValidate.loginPost,
   userController.loginPost
 );
 
 router.post(
   "/verify-2fa",
-  rateLimitMiddleware.resetLimiter,
+  rateLimitMiddleware.verifyOtpLimiter,
   twoFactorValidate.verifyTwoFactorPost,
   twoFactorMiddleware.verifyPendingTwoFactor("user"),
   userController.verifyTwoFactorPost
@@ -41,7 +41,7 @@ router.post(
 
 router.post(
   "/resend-2fa",
-  rateLimitMiddleware.resetLimiter,
+  rateLimitMiddleware.verifyOtpLimiter,
   twoFactorMiddleware.verifyPendingTwoFactor("user"),
   userController.resendTwoFactorPost
 );

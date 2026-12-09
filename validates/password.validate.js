@@ -32,7 +32,10 @@ export const verifyOtpPost = (req, res, next) => {
   const schema = Joi.object({
     email: emailSchema,
     role: roleSchema,
+    /* `.trim()` trước `.pattern()`: mã copy từ email thường dính khoảng trắng
+       đầu/cuối, và pattern chạy trên chuỗi chưa trim sẽ từ chối mã ĐÚNG. */
     otp: Joi.string()
+      .trim()
       .required()
       .pattern(/^\d{8}$/)
       .messages({
@@ -41,12 +44,16 @@ export const verifyOtpPost = (req, res, next) => {
       }),
   });
 
-  const { error } = schema.validate(req.body);
+  const { error, value } = schema.validate(req.body);
 
   if (error) {
     res.json({ code: "error", message: error.details[0].message });
     return;
   }
+
+  // Joi trả bản đã trim nhưng không sửa req.body — gán lại để controller dùng đúng.
+  req.body.email = value.email;
+  req.body.otp = value.otp;
 
   next();
 };

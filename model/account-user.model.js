@@ -3,7 +3,11 @@ import mongoose from "mongoose";
 const schema = new mongoose.Schema(
   {
     fullName: String,
-    email: String,
+    /* `unique` + `index` tạo unique index trên email (lưu lowercase).
+       Controller đã kiểm tra trùng trước khi tạo, nhưng hai request đăng ký
+       cùng email gửi song song có thể cùng vượt qua bước kiểm tra; unique
+       index là lớp chặn cuối ở tầng DB. */
+    email: { type: String, unique: true, index: true },
     password: String,
     avatar: String,
     phone: String,

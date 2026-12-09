@@ -24,14 +24,14 @@ router.post(
 /* Đăng nhập 2 bước, cùng thiết kế với `/user/login` + `/user/verify-2fa`. */
 router.post(
   "/login",
-  rateLimitMiddleware.authLimiter,
+  rateLimitMiddleware.loginLimiter,
   companyValidate.loginPost,
   companyController.loginPost
 );
 
 router.post(
   "/verify-2fa",
-  rateLimitMiddleware.resetLimiter,
+  rateLimitMiddleware.verifyOtpLimiter,
   twoFactorValidate.verifyTwoFactorPost,
   twoFactorMiddleware.verifyPendingTwoFactor("company"),
   companyController.verifyTwoFactorPost
@@ -39,7 +39,7 @@ router.post(
 
 router.post(
   "/resend-2fa",
-  rateLimitMiddleware.resetLimiter,
+  rateLimitMiddleware.verifyOtpLimiter,
   twoFactorMiddleware.verifyPendingTwoFactor("company"),
   companyController.resendTwoFactorPost
 );

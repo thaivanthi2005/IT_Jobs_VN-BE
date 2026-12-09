@@ -56,7 +56,21 @@ export const registerPost = async (req, res) => {
     password: hashedPass,
   });
 
-  await newAccount.save();
+  /* Bắt lỗi trùng key ở tầng DB (E11000): unique index chặn trường hợp hai
+     request đăng ký cùng email gửi song song, khi mà cả hai đều đã vượt qua
+     bước findOne phía trên. Không bắt thì rơi vào handler 500 chung. */
+  try {
+    await newAccount.save();
+  } catch (error) {
+    if (error?.code === 11000) {
+      res.json({
+        code: "error",
+        message: "Email đã tồn tại",
+      });
+      return;
+    }
+    throw error;
+  }
 
   res.json({
     code: "success",
@@ -215,6 +229,7 @@ export const resendTwoFactorPost = async (req, res) => {
     const sent = await createAndSendLoginOtp({
       email: req.account.email,
       displayName: req.account.fullName,
+      force: true,
     });
 
     if (!sent) {

@@ -19,6 +19,11 @@ import { escapeHtml } from "./sanitize.helper.js";
 export const LOGIN_OTP_PURPOSE = "login-2fa";
 export const LOGIN_OTP_TTL_MS = 5 * 60 * 1000; // 5 phút
 export const LOGIN_OTP_MAX_ATTEMPTS = 5;
+/* Khoảng cách tối thiểu giữa hai lần gửi mã cho cùng một email. Không có nó,
+   mỗi lần bấm "Đăng nhập" là một email mới: người dùng gõ sai mật khẩu vài lần
+   sẽ nhận một loạt mail, và Gmail có thể đánh dấu tài khoản gửi là spam.
+   45 giây đủ cho người dùng thật (đọc mail mất hơn thế) nhưng chặn spam. */
+export const LOGIN_OTP_RESEND_COOLDOWN_MS = 45 * 1000;
 
 /**
  * Có bắt buộc bước xác minh email hay không.
@@ -60,7 +65,22 @@ const buildOtpMailHtml = (name, otp) => {
  *
  * Trả về `true` nếu gửi được mail. Không trả OTP ra ngoài dưới bất kỳ dạng nào.
  */
-export const createAndSendLoginOtp = async ({ email, displayName }) => {
+export const createAndSendLoginOtp = async ({ email, displayName, force = false }) => {
+  /* Chống spam mail: nếu vừa gửi mã cho email này trong vòng cooldown thì trả
+     về "đã gửi" mà KHÔNG tạo mã mới và KHÔNG gửi thêm mail. `force = true` cho
+     luồng "gửi lại" chủ động của người dùng (/resend-2fa). */
+  if (!force) {
+    const recent = await ForgotPassword.findOne({
+      email,
+      purpose: LOGIN_OTP_PURPOSE,
+      createdAt: { $gt: new Date(Date.now() - LOGIN_OTP_RESEND_COOLDOWN_MS) },
+    });
+
+    if (recent) {
+      return true;
+    }
+  }
+
   await ForgotPassword.deleteMany({ email, purpose: LOGIN_OTP_PURPOSE });
 
   const otp = generateOtp(8);

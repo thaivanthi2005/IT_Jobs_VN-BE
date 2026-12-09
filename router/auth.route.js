@@ -10,11 +10,12 @@ router.get("/check", authController.check);
 router.get("/logout", authController.logout);
 
 /* Quên mật khẩu — 3 bước.
-   `authLimiter` (20 lần / 15 phút) chặn spam gửi mail; `resetLimiter` chặt hơn
-   cho bước nhập OTP, vì mỗi lần thử là một lần dò 8 chữ số. */
+   `forgotPasswordLimiter` (10 lần / 15 phút) chặn spam gửi mail và không ăn
+   quota của đăng ký/đăng nhập; `resetLimiter` chặt hơn cho bước nhập OTP, vì
+   mỗi lần thử là một lần dò 8 chữ số. */
 router.post(
   "/forgot-password",
-  rateLimitMiddleware.authLimiter,
+  rateLimitMiddleware.forgotPasswordLimiter,
   passwordValidate.forgotPasswordPost,
   passwordController.forgotPasswordPost
 );
