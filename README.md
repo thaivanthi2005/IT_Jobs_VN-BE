@@ -69,6 +69,7 @@ Product_JOB_BE_JS/
 │   ├── search.route.js
 │   └── user.route.js
 ├── validates/               # Schema validation bằng Joi
+├── docs/                    # Chính sách bảo mật, xử lý sự cố, nhận thức bảo mật
 ├── .dockerignore            # Loại bỏ file thừa khi build Docker
 ├── .env.example             # File mẫu biến môi trường
 ├── Dockerfile               # Dockerfile multi-stage production
