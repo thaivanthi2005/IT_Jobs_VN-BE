@@ -7,6 +7,8 @@ import { connectDB } from "./config/database.js";
 import cookieParser from "cookie-parser";
 import * as rateLimitMiddleware from "./middleware/rateLimit.middleware.js";
 import * as sanitizeMiddleware from "./middleware/sanitize.middleware.js";
+import { createCsrfProtection } from "./middleware/csrf.middleware.js";
+import { isAllowedOrigin } from "./config/security.js";
 
 // Load biến môi trường
 dotenv.config();
@@ -32,36 +34,6 @@ if (!process.env.JWT_SECRET) {
 
 // Kết nối cơ sở dữ liệu MongoDB Atlas
 connectDB();
-
-// Cấu hình CORS cho phép Frontend truy cập và gửi cookie
-const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
-  .split(",")
-  .map((item) => item.trim())
-  .filter(Boolean);
-
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Cho phép Postman / server-to-server (không có origin)
-      if (!origin) {
-        callback(null, true);
-        return;
-      }
-      // Cho phép domain trong danh sách hoặc localhost/127.0.0.1 khi test
-      if (
-        allowedOrigins.includes(origin) ||
-        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
-      ) {
-        callback(null, true);
-        return;
-      }
-      callback(new Error("Origin không được phép truy cập!"));
-    },
-    methods: ["GET", "PUT", "POST", "DELETE", "PATCH"],
-    allowedHeaders: ["Content-Type", "Authorization"],
-    credentials: true, // Cho phép gửi cookie phiên đăng nhập
-  })
-);
 
 /* Thiết lập các HTTP header bảo mật.
    CSP tường minh thay vì mặc định của helmet: API này chỉ trả JSON nên không
@@ -103,6 +75,17 @@ app.use(
   })
 );
 
+// Helmet chạy trước CORS để response bị từ chối cũng có security headers.
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || isAllowedOrigin(origin)) return callback(null, true);
+    return callback(new Error("Origin không được phép truy cập!"));
+  },
+  methods: ["GET", "PUT", "POST", "DELETE", "PATCH"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
+  credentials: true,
+}));
+
 // Giới hạn dung lượng body để tránh payload quá lớn
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
@@ -113,6 +96,11 @@ app.use(sanitizeMiddleware.sanitizeRequest);
 
 // Giới hạn số request để chống spam
 app.use(rateLimitMiddleware.apiLimiter);
+
+// Kiểm CSRF trước router và multer: request sai không được ghi DB hay upload file.
+const csrf = createCsrfProtection();
+app.get("/auth/csrf", csrf.csrfToken);
+app.use(csrf.protect);
 
 // Định tuyến API
 app.use("/", router);
@@ -127,6 +115,13 @@ app.use((req, res) => {
 
 // Middleware xử lý lỗi tập trung (không trả stack trace ra ngoài)
 app.use((err, req, res, next) => {
+  if (err.code === "EBADCSRFTOKEN") {
+    return res.status(403).json({
+      code: "error",
+      errorCode: "CSRF_INVALID",
+      message: "Phiên xác thực yêu cầu không hợp lệ. Vui lòng thử lại!",
+    });
+  }
   console.error(err);
 
   // Lỗi upload file (multer)

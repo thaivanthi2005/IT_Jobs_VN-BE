@@ -122,7 +122,9 @@ Mở DevTools → Application → Cookies → cookie `token` phải có dấu �
 ## 3. CORS — chỉ cho domain của mình gọi
 
 ### Vì sao
-Code hiện tại đọc `CORS_ORIGIN` từ `.env`. Nếu quên khai báo, nó mặc định về `http://localhost:3000` → frontend thật sẽ bị chặn (403).
+`config/security.js` dùng cùng allowlist cho CORS và CSRF. Production mặc định
+chỉ nhận `https://devjobs.click`, `https://www.devjobs.click`; development cho
+localhost/127.0.0.1. Với domain khác phải khai báo chính xác `CORS_ORIGIN`.
 
 ### Làm gì
 
@@ -130,8 +132,8 @@ Code hiện tại đọc `CORS_ORIGIN` từ `.env`. Nếu quên khai báo, nó m
 # 1 domain
 CORS_ORIGIN=https://itjobs-frontend.vercel.app
 
-# Nhiều domain: cách nhau dấu phẩy (kể cả local để dev)
-CORS_ORIGIN=https://itjobs-frontend.vercel.app,http://localhost:3000
+# Nhiều domain production: cách nhau dấu phẩy, không thêm origin không tin cậy
+CORS_ORIGIN=https://devjobs.click,https://www.devjobs.click
 ```
 
 > Không bao giờ dùng `CORS_ORIGIN=*` khi đã bật `credentials: true` — vừa sai về mặt kỹ thuật (trình duyệt chặn), vừa mất tác dụng bảo vệ.
@@ -168,12 +170,17 @@ if (process.env.NODE_ENV === "production") {
 ### Kiểm tra
 
 ```bash
-# Gọi liên tiếp 25 lần, lần 21 trở đi phải trả 429
-for i in $(seq 1 25); do
-  curl -s -o /dev/null -w "%{http_code}\n" -X POST https://api.tenmien.com/user/login \
+# Chỉ chạy trên staging, dùng email test không tồn tại; loginLimiter là 30/15 phút
+base=https://api.staging.tenmien.com
+jar=$(mktemp)
+token=$(curl -fsS -c "$jar" "$base/auth/csrf" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).csrfToken')
+for i in $(seq 1 31); do
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST "$base/user/login" \
+    -b "$jar" -H "X-CSRF-Token: $token" \
     -H "Content-Type: application/json" \
-    -d '{"email":"a@a.com","password":"Abcdef1@"}'
+    -d '{"email":"rate-limit-test@example.invalid","password":"Abcdef1@"}'
 done
+rm -f "$jar"
 ```
 
 Sau đó dùng **điện thoại (4G)** gọi thử 1 lần → phải trả 200 (chứng tỏ không bị dính chung IP).
@@ -211,34 +218,10 @@ npm audit --omit=dev
 
 ### Kết quả audit thực tế của dự án
 
-Sau khi cài `helmet` + `express-rate-limit` và chạy `npm audit fix`, còn **2 lỗ hổng high**:
-
-```text
-cloudinary  <2.7.0  (high)
-  Arbitrary Argument Injection qua tham số có dấu &
-  Fix available via `npm audit fix --force` -> cloudinary@2.11.0 (BREAKING CHANGE)
-  Kéo theo: multer-storage-cloudinary
-```
-
-**Xử lý khuyến nghị cho đồ án: KHÔNG chạy `--force`.**
-
-Lý do:
-- `cloudinary@2.x` thay đổi API, `multer-storage-cloudinary@4` có thể không còn tương thích → hỏng toàn bộ chức năng upload (avatar, logo, ảnh job, CV) ngay trước ngày bảo vệ
-- Lỗ hổng khai thác được khi **tham số** (public_id, folder, transformation) do người dùng kiểm soát chứa dấu `&`. Code hiện tại **không** truyền tham số người dùng vào Cloudinary — chỉ dùng `CloudinaryStorage` mặc định để upload file
-- Kiểm chứng: `helper/cloudinary.helper.js` không có `public_id`, `folder`, `transformation` nào lấy từ `req.body`
-
-**Cách ghi vào báo cáo:**
-
-> Hệ thống đã chạy `npm audit` và xử lý các lỗ hổng có bản vá an toàn (Joi nâng lên 18.3.1). Còn 2 cảnh báo mức high thuộc thư viện `cloudinary@1.41.3`; lỗ hổng này khai thác qua tham số transformation/public_id do người dùng nhập, trong khi hệ thống chỉ dùng Cloudinary để upload file với cấu hình mặc định, không truyền tham số từ client. Việc nâng lên `cloudinary@2.x` là breaking change gây ảnh hưởng toàn bộ chức năng upload nên được ghi nhận là rủi ro chấp nhận được trong phạm vi đồ án.
-
-Nếu giảng viên yêu cầu phải sạch 100%, khi đó mới chạy:
-
-```bash
-npm audit fix --force
-# Rồi test lại TOÀN BỘ: upload avatar, logo, ảnh job, nộp CV
-```
-
-> Lưu ý: `nodemon` (devDependency) cũng có cảnh báo nhưng **không lên production** nên không tính vào `--omit=dev`.
+Cloudinary đã nâng lên SDK 2.x và bỏ adapter cũ; Mongoose/MongoDB driver đã
+nâng bản vá. `npm audit` phải được chạy lại theo lockfile hiện tại, không dùng
+kết quả audit lịch sử để kết luận an toàn. Các test CSRF/upload nằm trong
+`npm run test:security`; xem [chi tiết triển khai](docs/SECURITY_HARDENING.md).
 
 ---
 
@@ -318,10 +301,12 @@ Nếu bạn dùng email thật + mật khẩu thật để test rồi deploy, ai
 | Mã hóa dữ liệu DB ở tầng ứng dụng | Atlas đã mã hóa ổ đĩa |
 | Refresh token + rotation | JWT 1 ngày + `tokenVersion` thu hồi được là đủ |
 | OWASP ZAP full scan | Chỉ cần `npm audit` + test Postman |
-| CSRF token riêng | Đã có `sameSite: "lax"` chống được mức cơ bản |
 | TOTP Authenticator (Google Authenticator) | Đã có **MFA qua OTP email** — cùng mục đích, không cần thêm app |
 | Redis để lưu rate-limit | Bộ nhớ RAM hiện tại đủ (1 instance) |
 | Thư viện `sanitize-html` / `DOMPurify` | Đã tự viết `helper/sanitize.helper.js` (allowlist thẻ, không thêm dependency) |
+
+CSRF token hiện là bắt buộc cho mọi mutation, gồm logout và multipart; SameSite
+không thay thế cơ chế này. Xem [hướng dẫn CSRF](docs/SECURITY_HARDENING.md).
 
 ---
 
@@ -430,7 +415,9 @@ Câu hỏi hay gặp và câu trả lời ngắn:
 → Họ tự tạo được token. Vì vậy `JWT_SECRET` chỉ nằm trong `.env` (đã gitignore), là chuỗi 96 ký tự random, và khác nhau giữa local với server. Khi nghi ngờ lộ thì đổi secret, mọi token cũ mất hiệu lực ngay.
 
 **"Cookie `sameSite: lax` chống được CSRF không?"**
-→ Chống được phần lớn trường hợp: trình duyệt không gửi cookie khi form từ site khác POST sang. Với đồ án mức này là đủ; hệ thống lớn hơn thường dùng `strict` hoặc CSRF token riêng.
+→ SameSite là lớp bổ sung. Hệ thống dùng signed double-submit token gắn với
+browser/phiên, header `X-CSRF-Token`, kiểm tra Origin và POST logout; không coi
+CORS hay SameSite là biện pháp thay thế CSRF token.
 
 **"MFA/2FA làm thế nào, có cần app điện thoại không?"**
 → Không cần app. Dùng **OTP 8 số gửi qua email** — tái dùng đúng hạ tầng của chức năng quên mật khẩu (`helper/mail.helper.js`), tách biệt bằng `purpose: "login-2fa"`. Mã được băm bcrypt, hạn 5 phút, dùng một lần, tối đa 5 lần sai. Kẻ có mật khẩu nhưng không đọc được hộp thư vẫn không vào được.

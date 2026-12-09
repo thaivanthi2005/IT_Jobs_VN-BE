@@ -112,6 +112,13 @@ router.get(
 );
 
 router.patch(
+  "/cv/detail/:id",
+  authMiddleware.verifyTokenCompany,
+  validateObjectId(),
+  companyController.detailCV
+);
+
+router.patch(
   "/cv/change-status",
   authMiddleware.verifyTokenCompany,
   companyController.changeStatusCVPatch

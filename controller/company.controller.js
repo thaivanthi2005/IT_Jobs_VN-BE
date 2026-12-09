@@ -897,15 +897,10 @@ export const detailCV = async (req, res) => {
       ),
     };
 
-    // Cập nhật trạng thái thành đã xem
-    await CV.updateOne(
-      {
-        _id: cvId,
-      },
-      {
-        viewed: true,
-      }
-    );
+    // GET chỉ đọc. Đánh dấu đã xem là PATCH có CSRF và cùng kiểm tra sở hữu ở trên.
+    if (req.method === "PATCH") {
+      await CV.updateOne({ _id: cvId }, { viewed: true });
+    }
 
     res.json({
       code: "success",

@@ -1,5 +1,5 @@
 import { v2 as cloudinary } from "cloudinary";
-import { CloudinaryStorage } from "multer-storage-cloudinary";
+import { createCloudinaryStorage } from "./cloudinary-storage.helper.js";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -21,11 +21,4 @@ cloudinary.config({
  * `allowed_formats` mirrors the multer fileFilter, so a wrong type is refused
  * before it reaches the bucket.
  */
-export const storage = new CloudinaryStorage({
-  cloudinary: cloudinary,
-  params: {
-    resource_type: "auto",
-    folder: "itjobs",
-    allowed_formats: ["jpg", "jpeg", "png", "webp", "gif", "pdf", "doc", "docx"],
-  },
-});
+export const storage = createCloudinaryStorage(cloudinary);

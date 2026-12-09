@@ -35,7 +35,7 @@ Backend RESTful API cho nền tảng tuyển dụng việc làm IT trực tuyế
 - **Session security:** `tokenVersion` thu hồi token ngay khi đổi mật khẩu, khoá tài khoản sau 5 lần sai
 - **Media Storage:** Cloudinary (Multer Cloudinary Storage)
 - **Validation & Sanitization:** Joi, MongoDB body sanitization chống NoSQL Injection
-- **Security:** Helmet, Express Rate Limit, CORS Whitelist, CSRF Protection via SameSite Cookies
+- **Security:** Helmet, Express Rate Limit, CORS Whitelist, signed CSRF tokens + SameSite cookies
 - **Containerization:** Docker Multi-stage Build (`node:22-alpine`), Non-root user `node`, `dumb-init`
 
 ---
@@ -213,7 +213,8 @@ api_secret_image=your_api_secret
 | Phương thức | Endpoint | Quyền hạn | Mô tả |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/auth/check` | Public | Xác thực token cookie & trả thông tin người dùng |
-| `GET` | `/auth/logout` | Logged In | Xóa cookie token, đăng xuất phiên |
+| `GET` | `/auth/csrf` | Public | Nhận CSRF token cùng cookie host-only; không cache |
+| `POST` | `/auth/logout` | CSRF | Xóa cookie token; GET/HEAD trả 405 |
 
 ### 👤 Ứng viên (User)
 | Phương thức | Endpoint | Quyền hạn | Mô tả |
@@ -239,7 +240,8 @@ api_secret_image=your_api_secret
 | `PATCH` | `/company/job/edit/:id` | Company | Cập nhật thông tin tin tuyển dụng |
 | `DELETE` | `/company/job/delete/:id` | Company | Xóa tin tuyển dụng |
 | `GET` | `/company/cv/list` | Company | Danh sách hồ sơ ứng viên nộp vào công ty |
-| `GET` | `/company/cv/detail/:id` | Company | Xem chi tiết CV (tự đánh dấu đã xem) |
+| `GET` | `/company/cv/detail/:id` | Company | Xem chi tiết CV, không thay đổi dữ liệu |
+| `PATCH` | `/company/cv/detail/:id` | Company + CSRF | Xem chi tiết và đánh dấu CV đã xem |
 | `PATCH` | `/company/cv/change-status` | Company | Phê duyệt hoặc từ chối hồ sơ ứng viên |
 | `DELETE` | `/company/cv/delete/:id` | Company | Xóa hồ sơ ứng viên |
 
@@ -256,6 +258,10 @@ api_secret_image=your_api_secret
 ---
 
 ## 7. Hướng dẫn Triển khai Production
+
+Mọi `POST`/`PUT`/`PATCH`/`DELETE` cần cookie và header `X-CSRF-Token` lấy từ
+`GET /auth/csrf`. FE đã xử lý trong `src/lib/api-fetch.ts`. Deploy FE và BE cùng
+đợt; client cũ chưa gửi token sẽ nhận 403. Xem [hướng dẫn CSRF và local-db](docs/SECURITY_HARDENING.md).
 
 1. Đặt `NODE_ENV=production` để bật các cờ bảo mật `secure` cho Cookie và `trust proxy` cho Express Rate Limit.
 2. Thiết lập Nginx Reverse Proxy chuyển tiếp domain `api.yourdomain.com` vào `http://127.0.0.1:4000`.

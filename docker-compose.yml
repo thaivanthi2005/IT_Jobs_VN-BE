@@ -14,7 +14,7 @@ services:
       - .env
     environment:
       PORT: 4000
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: ${NODE_ENV:-production}
       TZ: Asia/Ho_Chi_Minh
       COOKIE_DOMAIN: ${COOKIE_DOMAIN:-.devjobs.click}
     ports:
@@ -40,54 +40,6 @@ services:
     networks:
       - itjobs-net
 
-  # ---------- MongoDB local (tuỳ chọn, không bật mặc định) ----------
-  mongo:
-    image: mongo:7
-    container_name: itjobs-mongo
-    restart: unless-stopped
-    profiles:
-      - local-db
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-example}
-      MONGO_INITDB_DATABASE: itjobs
-    ports:
-      - "${MONGO_PORT:-27017}:27017"
-    volumes:
-      - mongo_data:/data/db
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 20s
-      timeout: 5s
-      start_period: 20s
-      retries: 5
-    networks:
-      - itjobs-net
-
-  # ---------- Mongo Express để xem DB local (tuỳ chọn) ----------
-  mongo-express:
-    image: mongo-express:1.0.2
-    container_name: itjobs-mongo-express
-    restart: unless-stopped
-    profiles:
-      - local-db
-    depends_on:
-      mongo:
-        condition: service_healthy
-    environment:
-      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_ROOT_USER:-root}
-      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_ROOT_PASSWORD:-example}
-      ME_CONFIG_MONGODB_URL: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD:-example}@mongo:27017/
-      ME_CONFIG_BASICAUTH: "false"
-    ports:
-      - "${MONGO_EXPRESS_PORT:-8081}:8081"
-    networks:
-      - itjobs-net
-
 networks:
   itjobs-net:
     external: true
-
-volumes:
-  mongo_data:
-    driver: local

@@ -59,7 +59,7 @@ const startServer = async () => {
   const port = process.env.TEST_PORT || "4311";
   child = spawn(process.execPath, ["index.js"], {
     cwd: ROOT,
-    env: { ...process.env, PORT: port },
+    env: { ...process.env, NODE_ENV: "development", COOKIE_DOMAIN: "", PORT: port },
     stdio: "ignore",
   });
   base = `http://127.0.0.1:${port}`;
@@ -90,16 +90,26 @@ const storeCookies = (res) => {
   }
 };
 
-const cookieHeader = () =>
-  [...jar.entries()].map(([name, value]) => `${name}=${value}`).join("; ");
+const cookieHeader = (authCookies = true) =>
+  [...jar.entries()]
+    .filter(([name]) => authCookies || !["token", "pending2fa", "resetToken"].includes(name))
+    .map(([name, value]) => `${name}=${value}`).join("; ");
 
-const request = async (pathName, { method = "GET", body } = {}) => {
+const request = async (pathName, { method = "GET", body, authCookies = true } = {}) => {
+  let csrfToken;
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const response = await fetch(`${base}/auth/csrf`, { headers: { Cookie: cookieHeader(authCookies), Origin: base } });
+    storeCookies(response);
+    csrfToken = (await response.json()).csrfToken;
+    assert.ok(csrfToken, "không nhận được CSRF token");
+  }
   const res = await fetch(`${base}${pathName}`, {
     method,
     headers: {
       ...(body ? { "Content-Type": "application/json" } : {}),
-      ...(jar.size ? { Cookie: cookieHeader() } : {}),
-      /* Giả lập request từ FE localhost để cookie.helper không gắn Domain/Secure */
+      ...(jar.size ? { Cookie: cookieHeader(authCookies) } : {}),
+      ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
+      /* Test server chạy development, cookie host-only, HTTP localhost. */
       Origin: base,
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -439,16 +449,16 @@ const run = async () => {
     assert.strictEqual(resetForUpper, 1, "không tạo mã reset -> email không được chuẩn hoá");
   });
 
-  log("\n[22] Bước 2 chạy được khi KHÔNG có cookie (mô phỏng FE/API khác site)");
+  log("\n[22] Bước 2 nhận pendingToken trong body khi KHÔNG có cookie xác thực");
   jar.clear();
   await request("/user/login", { method: "POST", body: { email: USER_EMAIL, password: PASSWORD } });
-  /* Đăng xuất "phiên chờ" bằng cách xoá cookie; token phải lấy từ body như FE. */
-  const noCookieLogin = await fetch(`${base}/user/login`, {
+  /* CSRF vẫn cần cookie trình duyệt, chỉ bỏ token/pending2fa/resetToken. */
+  const noCookieLogin = await request("/user/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: base },
-    body: JSON.stringify({ email: USER_EMAIL, password: PASSWORD }),
+    authCookies: false,
+    body: { email: USER_EMAIL, password: PASSWORD },
   });
-  const noCookieJson = await noCookieLogin.json();
+  const noCookieJson = noCookieLogin.json;
   await ForgotPassword.deleteMany({ email: USER_EMAIL, purpose: "login-2fa" });
   await ForgotPassword.create({
     email: USER_EMAIL,
@@ -456,12 +466,12 @@ const run = async () => {
     otpHash: await bcrypt.hash(OTP_CORRECT, 10),
     expiresAt: new Date(Date.now() + 5 * 60 * 1000),
   });
-  const bodyTokenRes = await fetch(`${base}/user/verify-2fa`, {
+  const bodyTokenRes = await request("/user/verify-2fa", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: base },
-    body: JSON.stringify({ otp: OTP_CORRECT, pendingToken: noCookieJson.pendingToken }),
+    authCookies: false,
+    body: { otp: OTP_CORRECT, pendingToken: noCookieJson.pendingToken },
   });
-  const bodyTokenJson = await bodyTokenRes.json();
+  const bodyTokenJson = bodyTokenRes.json;
   log(`  -> login có trả pendingToken: ${Boolean(noCookieJson.pendingToken)}`);
   log(`  -> verify không cookie: ${JSON.stringify(bodyTokenJson)}`);
   test("bước 1 trả pendingToken trong body", () => {
@@ -472,42 +482,41 @@ const run = async () => {
   });
 
   log("\n[23] Không có token nào => phải báo hết hạn (không được mở cửa)");
-  const noTokenAtAll = await fetch(`${base}/user/verify-2fa`, {
+  const noTokenAtAll = await request("/user/verify-2fa", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: base },
-    body: JSON.stringify({ otp: OTP_CORRECT }),
+    authCookies: false,
+    body: { otp: OTP_CORRECT },
   });
-  const noTokenJson = await noTokenAtAll.json();
+  const noTokenJson = noTokenAtAll.json;
   test("không cookie + không pendingToken => error", () => {
     assert.strictEqual(noTokenJson.code, "error");
     assert.match(`${noTokenJson.message}`, /hết hạn|không hợp lệ/i);
   });
 
   log("\n[24] resend-2fa cũng nhận pendingToken trong body");
-  const resendBodyLogin = await fetch(`${base}/user/login`, {
+  const resendBodyLogin = await request("/user/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: base },
-    body: JSON.stringify({ email: USER_EMAIL, password: PASSWORD }),
+    authCookies: false,
+    body: { email: USER_EMAIL, password: PASSWORD },
   });
-  const resendBodyJson = await resendBodyLogin.json();
-  const resendNoCookie = await fetch(`${base}/user/resend-2fa`, {
+  const resendBodyJson = resendBodyLogin.json;
+  const resendNoCookie = await request("/user/resend-2fa", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: base },
-    body: JSON.stringify({ pendingToken: resendBodyJson.pendingToken }),
+    authCookies: false,
+    body: { pendingToken: resendBodyJson.pendingToken },
   });
-  const resendNoCookieJson = await resendNoCookie.json();
+  const resendNoCookieJson = resendNoCookie.json;
   test("resend-2fa không cookie => success + trả token mới", () => {
     assert.strictEqual(resendNoCookieJson.code, "success");
     assert.ok(resendNoCookieJson.pendingToken, "thiếu token mới");
   });
 
   log("\n[25] Bảo vệ chống dò tài khoản ở /auth/forgot-password");
-  const unknownEmail = await fetch(`${base}/auth/forgot-password`, {
+  const unknownEmail = await request("/auth/forgot-password", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: base },
-    body: JSON.stringify({ email: `khong.ton.tai.${stamp}@example.com`, role: "user" }),
+    body: { email: `khong.ton.tai.${stamp}@example.com`, role: "user" },
   });
-  const unknownJson = await unknownEmail.json();
+  const unknownJson = unknownEmail.json;
   test("email không tồn tại vẫn trả code=success (không lộ danh sách khách hàng)", () => {
     assert.strictEqual(unknownJson.code, "success");
   });

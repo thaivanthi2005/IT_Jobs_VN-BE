@@ -8,7 +8,11 @@ import * as turnstileMiddleware from "../middleware/turnstile.middleware.js";
 const router = Router();
 
 router.get("/check", authController.check);
-router.get("/logout", authController.logout);
+router.get("/logout", (req, res) => {
+  res.set("Allow", "POST");
+  res.status(405).json({ code: "error", message: "Vui lòng dùng POST để đăng xuất!" });
+});
+router.post("/logout", authController.logout);
 
 /* Quên mật khẩu — 3 bước.
    `forgotPasswordLimiter` (10 lần / 15 phút) chặn spam gửi mail và không ăn

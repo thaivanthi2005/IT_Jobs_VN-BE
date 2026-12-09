@@ -54,7 +54,7 @@ check_secret_match() {
   fe_secret=$(grep -m1 '^JWT_SECRET=' "$FE_DIR/.env.local" 2>/dev/null | cut -d= -f2- || true)
   [ -n "$fe_secret" ] || fe_secret=$(grep -m1 '^JWT_SECRET=' "$FE_DIR/.env" 2>/dev/null | cut -d= -f2- || true)
   if [ "$be_secret" != "$fe_secret" ]; then
-    fail "JWT_SECRET FE và BE KHÔNG khớp — mọi trang quản lý sẽ redirect về login. FE='${fe_secret}'"
+    fail "JWT_SECRET FE và BE KHÔNG khớp — mọi trang quản lý sẽ redirect về login. Kiểm tra biến môi trường; không in secret ra log."
   fi
   log "JWT_SECRET FE/BE khớp nhau ✔"
 }
@@ -71,14 +71,7 @@ deploy_be() {
     [ "$i" -eq 30 ] && fail "BE không phản hồi sau 60s — xem: docker logs itjobs-be --tail 100"
   done
   log "BE: OK — kiểm tra nhanh endpoint mới"
-  local body
-  body=$(curl -s -X POST "http://127.0.0.1:${API_PORT:-4000}/user/login" \
-    -H 'Content-Type: application/json' \
-    -d '{"email":"deploy.probe@example.com","password":"x"}')
-  echo "   $body"
-  case "$body" in
-    *pendingToken*) fail "BE trả pendingToken cho email không tồn tại — sai logic" ;;
-  esac
+  verify_csrf "http://127.0.0.1:${API_PORT:-4000}"
 }
 
 deploy_fe() {
@@ -96,17 +89,21 @@ deploy_fe() {
   log "FE: OK"
 }
 
+verify_csrf() {
+  local base="$1" body status
+  body=$(curl -fsS "$base/auth/csrf") || fail "Không lấy được CSRF token từ $base"
+  printf '%s' "$body" | grep -q '"csrfToken"' || fail "API $base chưa có CSRF endpoint"
+  # Không log body/token; probe thiếu CSRF phải dừng trước khi truy vấn DB.
+  status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/auth/logout")
+  [ "$status" = "403" ] || fail "POST logout thiếu CSRF trả $status, cần 403"
+  status=$(curl -s -o /dev/null -w '%{http_code}' "$base/auth/logout")
+  [ "$status" = "405" ] || fail "GET logout trả $status, cần 405"
+}
+
 verify_migration() {
-  log "Xác minh migration pendingToken đã lên production"
-  local base="${PUBLIC_API:-https://api.devjobs.click}"
-  local body
-  body=$(curl -s -X POST "$base/user/login" -H 'Content-Type: application/json' \
-    -d '{"email":"migration.probe@example.com","password":"x"}' || true)
-  echo "   $body"
-  if printf '%s' "$body" | grep -q '"Phiên xác minh'; then
-    fail "API công khai vẫn trả message cũ — chưa deploy hoặc còn container cũ"
-  fi
-  log "Migration OK"
+  log "Xác minh CSRF và POST logout đã lên production"
+  verify_csrf "${PUBLIC_API:-https://api.devjobs.click}"
+  log "CSRF OK"
 }
 
 case "$TARGET" in

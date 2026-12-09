@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.js",
+    "test:security": "node --test test/security.test.js test/cloudinary-storage.test.js"
   },
   "keywords": [
     "express",
@@ -19,19 +20,24 @@
   "license": "MIT",
   "dependencies": {
     "bcryptjs": "^3.0.3",
-    "cloudinary": "^1.41.3",
+    "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
+    "csrf-csrf": "^4.1.0",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.2",
     "helmet": "^8.3.0",
     "joi": "^18.2.3",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.9.2",
+    "mongoose": "^9.13.3",
     "multer": "^2.2.0",
-    "multer-storage-cloudinary": "^4.0.0",
     "nodemailer": "^10.6.4"
+  },
+  "overrides": {
+    "nodemon": {
+      "minimatch": "^11.0.12"
+    }
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
