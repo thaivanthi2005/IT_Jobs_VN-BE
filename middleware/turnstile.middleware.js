@@ -25,7 +25,8 @@ export const verifyTurnstile = async (req, res, next) => {
   if (!token) {
     return res.json({
       code: "error",
-      message: "Vui lòng hoàn thành xác minh Captcha trước khi đăng ký!",
+      // Câu trung tính: middleware này dùng cho cả đăng ký và quên mật khẩu
+      message: "Vui lòng hoàn thành xác minh Captcha trước khi tiếp tục!",
     });
   }
 

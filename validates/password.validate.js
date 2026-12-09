@@ -10,11 +10,17 @@ const emailSchema = Joi.string()
 
 const roleSchema = Joi.string().valid("user", "company").optional();
 
+/* Token Cloudflare Turnstile do FE gửi lên (giống `/user/register`).
+   Phải khai báo ở đây, nếu không Joi sẽ từ chối body vì key lạ
+   (`allowUnknown` mặc định là false). */
+const turnstileSchema = Joi.string().optional().allow("");
+
 /** [POST] /auth/forgot-password */
 export const forgotPasswordPost = (req, res, next) => {
   const schema = Joi.object({
     email: emailSchema,
     role: roleSchema,
+    turnstileToken: turnstileSchema,
   });
 
   const { error } = schema.validate(req.body);
