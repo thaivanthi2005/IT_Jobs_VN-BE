@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { SUPPORTED_CURRENCIES } from "../config/currency.js";
 
 export const applyPost = (req, res, next) => {
   const schema = Joi.object({
@@ -66,18 +67,19 @@ export const jobPost = (req, res, next) => {
         "string.min": "Tên công việc phải có ít nhất 5 ký tự!",
         "string.max": "Tên công việc không được vượt quá 200 ký tự!",
       }),
-    salaryMin: Joi.alternatives()
-      .try(Joi.number().min(0), Joi.string().allow(""))
+    salaryMin: Joi.number().min(0).max(Number.MAX_SAFE_INTEGER).empty("").default(0)
       .messages({
         "number.base": "Lương tối thiểu phải là số!",
         "number.min": "Lương tối thiểu không được âm!",
       }),
-    salaryMax: Joi.alternatives()
-      .try(Joi.number().min(0), Joi.string().allow(""))
+    salaryMax: Joi.number().min(0).max(Number.MAX_SAFE_INTEGER).empty("").default(0)
       .messages({
         "number.base": "Lương tối đa phải là số!",
         "number.min": "Lương tối đa không được âm!",
       }),
+    currency: Joi.string().valid(...SUPPORTED_CURRENCIES).messages({
+      "any.only": "Loại tiền tệ không được hỗ trợ!",
+    }),
     position: Joi.string().required().max(100).messages({
       "string.empty": "Vui lòng nhập cấp bậc!",
       "string.max": "Cấp bậc không được vượt quá 100 ký tự!",
@@ -94,7 +96,7 @@ export const jobPost = (req, res, next) => {
     }),
   });
 
-  const { error } = schema.validate(req.body);
+  const { error, value } = schema.validate(req.body);
 
   if (error) {
     res.json({
@@ -104,5 +106,11 @@ export const jobPost = (req, res, next) => {
     return;
   }
 
+  if (value.salaryMin && value.salaryMax && value.salaryMin > value.salaryMax) {
+    res.json({ code: "error", message: "Lương tối đa phải lớn hơn hoặc bằng lương tối thiểu!" });
+    return;
+  }
+
+  req.body = value;
   next();
 };

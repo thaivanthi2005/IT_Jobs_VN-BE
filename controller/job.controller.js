@@ -40,6 +40,7 @@ export const detail = async (req, res) => {
       companyName: "",
       salaryMin: record.salaryMin,
       salaryMax: record.salaryMax,
+      currency: record.currency || "USD",
       images: record.images,
       position: sanitizePlainText(record.position, 100),
       workingForm: sanitizePlainText(record.workingForm, 100),

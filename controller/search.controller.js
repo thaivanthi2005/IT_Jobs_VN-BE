@@ -126,6 +126,7 @@ export const search = async (req, res) => {
         companyName: "",
         salaryMin: item.salaryMin,
         salaryMax: item.salaryMax,
+        currency: item.currency || "USD",
         position: sanitizePlainText(item.position, 100),
         workingForm: sanitizePlainText(item.workingForm, 100),
         companyCity: "",

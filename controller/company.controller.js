@@ -342,8 +342,9 @@ export const jobCreate = async (req, res) => {
     const dataJob = {
       companyId: req.account.id, // Luôn lấy theo token, không tin dữ liệu client gửi
       title: sanitizePlainText(req.body.title, 200),
-      salaryMin: req.body.salaryMin ? parseInt(req.body.salaryMin) : 0,
-      salaryMax: req.body.salaryMax ? parseInt(req.body.salaryMax) : 0,
+      salaryMin: Number(req.body.salaryMin) || 0,
+      salaryMax: Number(req.body.salaryMax) || 0,
+      currency: req.body.currency || "USD",
       position: sanitizePlainText(req.body.position, 100),
       workingForm: sanitizePlainText(req.body.workingForm, 100),
       /* Tên công nghệ là nhãn hiển thị: bỏ thẻ để một tag không chèn được mã vào
@@ -429,6 +430,7 @@ export const jobList = async (req, res) => {
         companyName: sanitizePlainText(req.account.companyName, 200),
         salaryMin: item.salaryMin,
         salaryMax: item.salaryMax,
+        currency: item.currency || "USD",
         position: sanitizePlainText(item.position, 100),
         workingForm: sanitizePlainText(item.workingForm, 100),
         companyCity: city?.name || "",
@@ -488,6 +490,7 @@ export const editJob = async (req, res) => {
         title: sanitizePlainText(jobDetail.title, 200),
         salaryMin: jobDetail.salaryMin,
         salaryMax: jobDetail.salaryMax,
+        currency: jobDetail.currency || "USD",
         position: sanitizePlainText(jobDetail.position, 100),
         workingForm: sanitizePlainText(jobDetail.workingForm, 100),
         technologies: (jobDetail.technologies || []).map((tech) =>
@@ -533,8 +536,9 @@ export const editJobPatch = async (req, res) => {
 
     const dataUpdate = {
       title: sanitizePlainText(req.body.title, 200),
-      salaryMin: req.body.salaryMin ? parseInt(req.body.salaryMin) : 0,
-      salaryMax: req.body.salaryMax ? parseInt(req.body.salaryMax) : 0,
+      salaryMin: Number(req.body.salaryMin) || 0,
+      salaryMax: Number(req.body.salaryMax) || 0,
+      currency: req.body.currency || jobDetail.currency || "USD",
       position: sanitizePlainText(req.body.position, 100),
       workingForm: sanitizePlainText(req.body.workingForm, 100),
       technologies: splitTechnologies(req.body.technologies)
@@ -745,6 +749,7 @@ export const detail = async (req, res) => {
         companyName: sanitizePlainText(record.companyName, 200),
         salaryMin: item.salaryMin,
         salaryMax: item.salaryMax,
+        currency: item.currency || "USD",
         position: sanitizePlainText(item.position, 100),
         workingForm: sanitizePlainText(item.workingForm, 100),
         companyCity: city?.name || "",
@@ -798,6 +803,7 @@ export const listCV = async (req, res) => {
         phone: sanitizePlainText(item.phone, 30),
         jobSalaryMin: 0,
         jobSalaryMax: 0,
+        jobCurrency: "USD",
         jobPosition: "",
         jobWorkingForm: "",
         viewed: item.viewed,
@@ -813,8 +819,9 @@ export const listCV = async (req, res) => {
 
       if (infoJob) {
         dataItemFinal.jobTitle = sanitizePlainText(infoJob.title, 200);
-        dataItemFinal.jobSalaryMin = parseInt(`${infoJob.salaryMin}`) || 0;
-        dataItemFinal.jobSalaryMax = parseInt(`${infoJob.salaryMax}`) || 0;
+        dataItemFinal.jobSalaryMin = Number(infoJob.salaryMin) || 0;
+        dataItemFinal.jobSalaryMax = Number(infoJob.salaryMax) || 0;
+        dataItemFinal.jobCurrency = infoJob.currency || "USD";
         dataItemFinal.jobPosition = sanitizePlainText(infoJob.position, 100);
         dataItemFinal.jobWorkingForm = sanitizePlainText(
           infoJob.workingForm,
@@ -890,6 +897,7 @@ export const detailCV = async (req, res) => {
       title: sanitizePlainText(infoJob.title, 200),
       salaryMin: infoJob.salaryMin,
       salaryMax: infoJob.salaryMax,
+      currency: infoJob.currency || "USD",
       position: sanitizePlainText(infoJob.position, 100),
       workingForm: sanitizePlainText(infoJob.workingForm, 100),
       technologies: (infoJob.technologies || []).map((tech) =>

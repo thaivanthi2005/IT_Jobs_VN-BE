@@ -327,6 +327,7 @@ export const listCV = async (req, res) => {
         companyName: "",
         jobSalaryMin: 0,
         jobSalaryMax: 0,
+        jobCurrency: "USD",
         jobPosition: "",
         jobWorkingForm: "",
         status: item.status,
@@ -341,8 +342,9 @@ export const listCV = async (req, res) => {
 
       if (infoJob) {
         dataItemFinal.jobTitle = sanitizePlainText(infoJob.title, 200);
-        dataItemFinal.jobSalaryMin = parseInt(`${infoJob.salaryMin}`) || 0;
-        dataItemFinal.jobSalaryMax = parseInt(`${infoJob.salaryMax}`) || 0;
+        dataItemFinal.jobSalaryMin = Number(infoJob.salaryMin) || 0;
+        dataItemFinal.jobSalaryMax = Number(infoJob.salaryMax) || 0;
+        dataItemFinal.jobCurrency = infoJob.currency || "USD";
         dataItemFinal.jobPosition = sanitizePlainText(infoJob.position, 100);
         dataItemFinal.jobWorkingForm = sanitizePlainText(
           infoJob.workingForm,
