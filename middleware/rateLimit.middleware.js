@@ -115,3 +115,21 @@ export const verifyOtpLimiter = rateLimit({
     message: "Bạn đã nhập mã quá nhiều lần, vui lòng đăng nhập lại sau ít phút!",
   },
 });
+
+/**
+ * Limiter cho lời mời ứng tuyển của công ty.
+ *
+ * Mỗi lời mời là một thông báo tới ứng viên khác, nên cần chặn spam ngay cả khi
+ * kẻ tấn công có tài khoản công ty hợp lệ. 30 lời mời / 15 phút đủ cho nhu cầu
+ * tuyển dụng thật nhưng chặn được việc rà soát toàn bộ danh sách ứng viên.
+ */
+export const invitationLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    code: "error",
+    message: "Bạn đã gửi quá nhiều lời mời, vui lòng thử lại sau 15 phút!",
+  },
+});

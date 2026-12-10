@@ -1,6 +1,8 @@
 import { Router } from "express";
 import * as userController from "../controller/user.controller.js";
+import * as candidateController from "../controller/candidate.controller.js";
 import * as userValidate from "../validates/user.validate.js";
+import * as recruitmentValidate from "../validates/recruitment.validate.js";
 import * as twoFactorValidate from "../validates/twoFactor.validate.js";
 import * as authMiddleware from "../middleware/auth.middleware.js";
 import * as twoFactorMiddleware from "../middleware/twoFactor.middleware.js";
@@ -8,6 +10,7 @@ import * as uploadMiddleware from "../middleware/upload.middleware.js";
 import * as rateLimitMiddleware from "../middleware/rateLimit.middleware.js";
 import * as sanitizeMiddleware from "../middleware/sanitize.middleware.js";
 import * as turnstileMiddleware from "../middleware/turnstile.middleware.js";
+import { validateObjectId } from "../middleware/validateObjectId.middleware.js";
 
 const router = Router();
 
@@ -59,6 +62,43 @@ router.get(
   "/cv/list",
   authMiddleware.verifyTokenUser,
   userController.listCV
+);
+
+/* Hồ sơ tìm việc: userId LUÔN lấy từ phiên, không đọc từ body. */
+router.get(
+  "/candidate-profile",
+  authMiddleware.verifyTokenUser,
+  candidateController.getProfile
+);
+
+router.patch(
+  "/candidate-profile",
+  authMiddleware.verifyTokenUser,
+  recruitmentValidate.candidateProfilePatch,
+  candidateController.patchProfile
+);
+
+router.get(
+  "/recommended-companies",
+  authMiddleware.verifyTokenUser,
+  recruitmentValidate.recommendedCompaniesQuery,
+  candidateController.recommendedCompanies
+);
+
+/* Hộp thư lời mời của ứng viên. */
+router.get(
+  "/invitations",
+  authMiddleware.verifyTokenUser,
+  recruitmentValidate.invitationListQuery,
+  candidateController.listInvitations
+);
+
+router.patch(
+  "/invitations/:id",
+  authMiddleware.verifyTokenUser,
+  validateObjectId(),
+  recruitmentValidate.invitationRespond,
+  candidateController.respondInvitation
 );
 
 export default router;

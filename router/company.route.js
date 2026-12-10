@@ -1,8 +1,10 @@
 import { Router } from "express";
 import * as companyValidate from "../validates/company.validate.js";
+import * as recruitmentValidate from "../validates/recruitment.validate.js";
 import * as jobValidate from "../validates/job.validate.js";
 import * as twoFactorValidate from "../validates/twoFactor.validate.js";
 import * as companyController from "../controller/company.controller.js";
+import * as recruitmentController from "../controller/recruitment.controller.js";
 import * as authMiddleware from "../middleware/auth.middleware.js";
 import * as twoFactorMiddleware from "../middleware/twoFactor.middleware.js";
 import * as uploadMiddleware from "../middleware/upload.middleware.js";
@@ -94,9 +96,62 @@ router.delete(
   companyController.deleteJobDel
 );
 
-router.get("/list", companyController.list);
+router.get("/list", recruitmentValidate.companyListQuery, companyController.list);
 
 router.get("/detail/:id", validateObjectId(), companyController.detail);
+
+/* Tìm ứng viên: route cố định `/recommended` PHẢI đứng trước `/:id`. */
+router.get(
+  "/candidates",
+  authMiddleware.verifyTokenCompany,
+  recruitmentValidate.candidateSearchQuery,
+  recruitmentController.searchCandidates
+);
+
+router.get(
+  "/candidates/recommended",
+  authMiddleware.verifyTokenCompany,
+  recruitmentValidate.recommendedCandidatesQuery,
+  recruitmentController.recommendedCandidates
+);
+
+router.get(
+  "/candidates/:id",
+  authMiddleware.verifyTokenCompany,
+  validateObjectId(),
+  recruitmentController.candidateDetail
+);
+
+/* Danh sách job của chính công ty cho form mời ứng tuyển. */
+router.get(
+  "/job/options",
+  authMiddleware.verifyTokenCompany,
+  recruitmentController.jobOptions
+);
+
+/* Lời mời ứng tuyển do công ty gửi. */
+router.get(
+  "/invitations",
+  authMiddleware.verifyTokenCompany,
+  recruitmentValidate.invitationListQuery,
+  recruitmentController.listInvitations
+);
+
+router.post(
+  "/invitations",
+  authMiddleware.verifyTokenCompany,
+  rateLimitMiddleware.invitationLimiter,
+  recruitmentValidate.invitationCreate,
+  recruitmentController.createInvitation
+);
+
+router.patch(
+  "/invitations/:id",
+  authMiddleware.verifyTokenCompany,
+  validateObjectId(),
+  recruitmentValidate.invitationWithdraw,
+  recruitmentController.withdrawInvitation
+);
 
 router.get(
   "/cv/list",

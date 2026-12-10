@@ -26,6 +26,7 @@ import {
   sanitizePlainText,
   sanitizeRichText,
 } from "../helper/sanitize.helper.js";
+import { escapeRegex } from "../helper/recruitment.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -623,68 +624,107 @@ export const deleteJobDel = async (req, res) => {
 };
 
 export const list = async (req, res) => {
-  let limitItems = 12;
-  if (req.query.limitItems) {
-    const limitQuery = parseInt(`${req.query.limitItems}`);
-    // Chặn client truyền limitItems quá lớn gây quá tải server
-    if (limitQuery > 0 && limitQuery <= 50) {
-      limitItems = limitQuery;
-    }
-  }
+  try {
+    /* Bộ lọc bổ sung cho trang danh sách công ty. Validator ở route đã chuẩn
+       hoá và giới hạn; đọc từ `req.validatedQuery` (Express 5 không cho gán
+       lại `req.query`). */
+    const source = req.validatedQuery || {};
+    const keyword = sanitizePlainText(source.keyword ?? req.query.keyword, 100);
+    const city = `${source.city ?? req.query.city ?? ""}`.trim();
+    const hasJobs = source.hasJobs === true;
+    let limitItems = Number(source.limitItems) || 12;
+    if (limitItems < 1 || limitItems > 50) limitItems = 12;
+    let page = Number(source.page) || 1;
+    if (page < 1) page = 1;
 
-  // pagination
-  let page = 1;
-  if (req.query.page) {
-    const currentPage = parseInt(`${req.query.page}`);
-    if (currentPage > 0) {
-      page = currentPage;
-    }
-  }
-  /* This endpoint lists companies, so the count has to come from the company
-     collection. Counting Job here produced a page count for the wrong entity:
-     ten companies and zero jobs rendered "0 pages", while two companies and fifty
-     jobs offered five pages that were all empty. */
-  const totalRecord = await AccountCompany.countDocuments({});
-  const totalPage = Math.ceil(totalRecord / limitItems);
-  if (page > totalPage && totalPage !== 0) {
-    page = totalPage;
-  }
-  const skip = (page - 1) * limitItems;
+    const filter = {};
 
-  const companyList = await AccountCompany.find({})
-    .sort({
-      createdAt: "desc",
+    if (keyword) {
+      filter.companyName = new RegExp(escapeRegex(keyword), "i");
+    }
+
+    if (city) {
+      /* Nhận cả ObjectId lẫn tên thành phố để không phá vỡ client cũ. */
+      if (isValidId(city)) {
+        filter.city = city;
+      } else {
+        const matchedCities = await City.find(
+          { name: new RegExp(escapeRegex(city), "i") },
+          { _id: 1 }
+        ).lean();
+        filter.city = { $in: matchedCities.map((item) => `${item._id}`) };
+      }
+    }
+
+    if (hasJobs) {
+      /* Chỉ công ty có ít nhất một tin: một aggregate, không query theo card. */
+      const grouped = await Job.aggregate([
+        { $match: { companyId: { $type: "string" } } },
+        { $group: { _id: "$companyId" } },
+      ]);
+      filter._id = {
+        $in: grouped.map((item) => item._id).filter(isValidId),
+      };
+    }
+
+    const totalRecord = await AccountCompany.countDocuments(filter);
+    const totalPage = Math.ceil(totalRecord / limitItems);
+    if (page > totalPage && totalPage !== 0) page = totalPage;
+    const skip = (page - 1) * limitItems;
+
+    const companyList = await AccountCompany.find(filter, {
+      companyName: 1,
+      logo: 1,
+      city: 1,
     })
-    .limit(limitItems)
-    .skip(skip);
+      .sort({ createdAt: "desc", _id: -1 })
+      .limit(limitItems)
+      .skip(skip)
+      .lean();
 
-  const companyListFinal = [];
+    const companyIds = companyList.map((item) => `${item._id}`);
+    const cityIds = companyList.map((item) => `${item.city}`).filter(isValidId);
 
-  for (const item of companyList) {
-    const dataItemFinal = {
-      id: item.id,
-      logo: item.logo,
+    /* Gộp query thành phố và đếm job để tránh N+1 khi trang có nhiều card. */
+    const [cities, jobTotals] = await Promise.all([
+      cityIds.length
+        ? City.find({ _id: { $in: cityIds } }, { name: 1 }).lean()
+        : [],
+      companyIds.length
+        ? Job.aggregate([
+            { $match: { companyId: { $in: companyIds } } },
+            { $group: { _id: "$companyId", total: { $sum: 1 } } },
+          ])
+        : [],
+    ]);
+    const cityMap = new Map(cities.map((item) => [`${item._id}`, item.name]));
+    const jobMap = new Map(
+      jobTotals.map((item) => [`${item._id}`, Number(item.total) || 0])
+    );
+
+    const companyListFinal = companyList.map((item) => ({
+      id: `${item._id}`,
+      logo: item.logo || "",
       companyName: sanitizePlainText(item.companyName, 200),
-      cityName: "",
-      totalJob: 0,
-    };
+      cityName: sanitizePlainText(cityMap.get(`${item.city}`), 100),
+      totalJob: jobMap.get(`${item._id}`) || 0,
+    }));
 
-    if (isValidId(item.city)) {
-      const city = await City.findOne({ _id: item.city });
-      dataItemFinal.cityName = city?.name || "";
-    }
-
-    const totalJob = await Job.countDocuments({ companyId: item.id });
-    dataItemFinal.totalJob = totalJob;
-
-    companyListFinal.push(dataItemFinal);
+    res.json({
+      code: "success",
+      message: "Thành công!",
+      companyList: companyListFinal,
+      page,
+      totalPage,
+      totalRecord,
+    });
+  } catch (error) {
+    console.error("[company-list]", error.message);
+    res.json({
+      code: "error",
+      message: "Không thể lấy danh sách công ty. Vui lòng thử lại!",
+    });
   }
-
-  res.json({
-    code: "success",
-    message: "Thành công!",
-    companyList: companyListFinal,
-  });
 };
 
 export const detail = async (req, res) => {
