@@ -9,6 +9,7 @@ import * as rateLimitMiddleware from "./middleware/rateLimit.middleware.js";
 import * as sanitizeMiddleware from "./middleware/sanitize.middleware.js";
 import { createCsrfProtection } from "./middleware/csrf.middleware.js";
 import { isAllowedOrigin } from "./config/security.js";
+import { startBoostScheduler } from "./service/boostScheduler.service.js";
 
 // Load biến môi trường
 dotenv.config();
@@ -32,8 +33,10 @@ if (!process.env.JWT_SECRET) {
   process.exit(1);
 }
 
-// Kết nối cơ sở dữ liệu MongoDB Atlas
-connectDB();
+// Kết nối cơ sở dữ liệu MongoDB Atlas, sau đó bật cron trừ credit đẩy tin theo ngày
+connectDB().then((connected) => {
+  if (connected) startBoostScheduler();
+});
 
 /* Thiết lập các HTTP header bảo mật.
    CSP tường minh thay vì mặc định của helmet: API này chỉ trả JSON nên không

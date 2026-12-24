@@ -133,3 +133,15 @@ export const invitationLimiter = rateLimit({
     message: "Bạn đã gửi quá nhiều lời mời, vui lòng thử lại sau 15 phút!",
   },
 });
+
+/** Giới hạn thao tác ví credit: tạo đơn nạp VNPay / đẩy tin lên TOP. */
+export const walletLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    code: "error",
+    message: "Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút!",
+  },
+});

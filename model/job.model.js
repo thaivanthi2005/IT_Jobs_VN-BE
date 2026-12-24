@@ -13,6 +13,35 @@ const schema = new mongoose.Schema(
     technologies: Array,
     description: String,
     images: Array,
+
+    /* ===== Vòng đời tin & phí đăng tin ===== */
+    // "removed" = nhà tuyển dụng gỡ tin (ẩn khỏi công khai, giữ dữ liệu, không xoá cứng).
+    status: {
+      type: String,
+      enum: ["active", "removed", "expired"],
+      default: "active",
+      index: true,
+    },
+    durationDays: { type: Number, default: 30 },
+    postingCredits: { type: Number, default: 0 },
+    expiresAt: { type: Date, default: null, index: true },
+    removedAt: { type: Date, default: null },
+
+    /* ===== Đẩy tin lên TOP ===== */
+    // none | daily (trừ 15 credit/ngày) | prepaid (trả trước 7/30 ngày)
+    boostMode: {
+      type: String,
+      enum: ["none", "daily", "prepaid"],
+      default: "none",
+    },
+    boostStartedAt: { type: Date, default: null },
+    boostUntil: { type: Date, default: null, index: true },
+    boostPackageDays: { type: Number, default: 0 },
+    boostCreditsPaid: { type: Number, default: 0 },
+    autoRenewBoost: { type: Boolean, default: false },
+    lastBoostChargeAt: { type: Date, default: null },
+    // Tăng mỗi lần bắt đầu/claim trừ tiền đẩy tin; dùng làm idempotencyKey của sổ cái.
+    boostChargeSeq: { type: Number, default: 0 },
   },
   {
     timestamps: true,

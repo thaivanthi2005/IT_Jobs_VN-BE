@@ -203,7 +203,32 @@ CORS_ORIGIN=https://devjobs.click,https://www.devjobs.click
 cloud_name=your_cloud_name
 api_key_image=your_api_key
 api_secret_image=your_api_secret
+
+# VNPay — nạp credit cho nhà tuyển dụng
+VNP_TMN_CODE=your_vnpay_tmn_code
+VNP_HASH_SECRET=your_vnpay_hash_secret
+VNP_URL=https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html
+VNP_RETURN_URL=http://localhost:4000/company/wallet/vnpay-return
+VNP_IPN_URL=https://api.devjobs.click/company/wallet/vnpay-ipn
+FRONTEND_URL=http://localhost:3000
+
+# Cron trừ credit đẩy tin theo ngày
+BOOST_CRON_ENABLED=true
+BOOST_CRON_INTERVAL_MS=60000
 ```
+
+### Ví credit nhà tuyển dụng (employer-only)
+
+- Ứng viên hoàn toàn miễn phí; chỉ nhà tuyển dụng trả credit. `1 credit = 1.000đ`.
+- Gói nạp VNPay: 99.000đ → 100 credit, 199.000đ → 220, 499.000đ → 580, 999.000đ → 1.250.
+- Đăng tin: 30 ngày = 49 credit, 60 ngày = 79 credit (không hoàn khi gỡ tin).
+- Đẩy tin lên TOP (xếp trước tin thường trên home/search/trang công ty, cùng đẩy thì `boostStartedAt` mới hơn trước):
+  - Theo ngày: 15 credit/ngày, trừ ngay ngày đầu, cron trừ tiếp mỗi ngày; gỡ là dừng ngay, không hoàn.
+  - Trả trước: 7 ngày = 79 credit, 30 ngày = 249 credit; gỡ giữa kỳ hoàn **50%** giá trị những ngày chưa dùng vào ví credit (không hoàn tiền mặt).
+  - Hết hạn / bị gỡ vì vi phạm: không hoàn. Hết credit khi cron trừ: tự dừng đẩy + tạo thông báo.
+- "Gỡ tin" (`DELETE /company/job/delete/:id`) là ẩn mềm (`status: "removed"`), giữ dữ liệu, dừng trừ đẩy ngày và hoàn 50% nếu đang đẩy trả trước.
+- Mọi biến động số dư đều ghi sổ cái `CreditTransaction`; trừ credit dùng `findOneAndUpdate` có điều kiện `balance >= amount` nên không bao giờ âm ví.
+- Test tích hợp (cần MongoDB local): `TEST_MONGO_URI=mongodb://127.0.0.1:27018/itjobs_credits_test npm run test:credits:integration`.
 
 ---
 
@@ -234,11 +259,20 @@ api_secret_image=your_api_secret
 | `POST` | `/company/verify-2fa` | Public + cookie `pending2fa` | **Bước 2/2**: nhập OTP, nhận cookie phiên `token` |
 | `POST` | `/company/resend-2fa` | Public + cookie `pending2fa` | Gửi lại mã xác minh |
 | `PATCH` | `/company/profile` | Company | Cập nhật thông tin công ty & logo |
-| `POST` | `/company/job/create` | Company | Đăng tin tuyển dụng mới kèm tối đa 8 ảnh |
-| `GET` | `/company/job/list` | Company | Danh sách tin tuyển dụng đã đăng (phân trang) |
+| `POST` | `/company/job/create` | Company | Đăng tin tuyển dụng mới (30/60 ngày, trừ 49/79 credit từ ví) kèm tối đa 8 ảnh |
+| `GET` | `/company/job/list` | Company | Danh sách tin đã đăng + số dư ví, trạng thái hạn/đẩy TOP (phân trang) |
 | `GET` | `/company/job/edit/:id` | Company | Lấy thông tin tin tuyển dụng để chỉnh sửa |
 | `PATCH` | `/company/job/edit/:id` | Company | Cập nhật thông tin tin tuyển dụng |
-| `DELETE` | `/company/job/delete/:id` | Company | Xóa tin tuyển dụng |
+| `POST` | `/company/job/boost/:id` | Company | Đẩy tin lên TOP (`packageId`: `daily` \| `prepaid7` \| `prepaid30`) |
+| `DELETE` | `/company/job/boost/:id` | Company | Gỡ đẩy TOP (gói trả trước hoàn 50% giá trị ngày chưa dùng) |
+| `DELETE` | `/company/job/delete/:id` | Company | Gỡ tin (ẩn mềm, dừng trừ đẩy ngày, hoàn 50% nếu đang đẩy trả trước) |
+| `GET` | `/company/wallet` | Company | Số dư ví credit, số thông báo chưa đọc và bảng giá |
+| `POST` | `/company/wallet/topup` | Company | Tạo đơn nạp credit và trả URL thanh toán VNPay |
+| `GET` | `/company/wallet/vnpay-return` | Public (chữ ký VNPay) | VNPay redirect về: xác minh, cộng credit idempotent rồi chuyển về FE `/company-manage/wallet` |
+| `GET` | `/company/wallet/vnpay-ipn` | Public (chữ ký VNPay) | IPN server-to-server của VNPay (RspCode 00/01/02/04/97/99) |
+| `GET` | `/company/wallet/transactions` | Company | Lịch sử biến động credit (phân trang) |
+| `GET` | `/company/wallet/notifications` | Company | Thông báo của công ty (vd: dừng đẩy tin do hết credit) |
+| `PATCH` | `/company/wallet/notifications/read-all` | Company | Đánh dấu tất cả thông báo đã đọc |
 | `GET` | `/company/cv/list` | Company | Danh sách hồ sơ ứng viên nộp vào công ty |
 | `GET` | `/company/cv/detail/:id` | Company | Xem chi tiết CV, không thay đổi dữ liệu |
 | `PATCH` | `/company/cv/detail/:id` | Company + CSRF | Xem chi tiết và đánh dấu CV đã xem |

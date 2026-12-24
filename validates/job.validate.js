@@ -94,6 +94,12 @@ export const jobPost = (req, res, next) => {
     description: Joi.string().allow("").max(20000).messages({
       "string.max": "Mô tả không được vượt quá 20000 ký tự!",
     }),
+    /* Thời hạn đăng tin có phí: 30 ngày = 49 credit, 60 ngày = 79 credit.
+       Chỉ áp dụng khi TẠO tin; khi sửa tin controller bỏ qua field này. */
+    durationDays: Joi.number().valid(30, 60).default(30).messages({
+      "any.only": "Thời hạn đăng tin chỉ hỗ trợ 30 hoặc 60 ngày!",
+      "number.base": "Thời hạn đăng tin không hợp lệ!",
+    }),
   });
 
   const { error, value } = schema.validate(req.body);
@@ -108,6 +114,34 @@ export const jobPost = (req, res, next) => {
 
   if (value.salaryMin && value.salaryMax && value.salaryMin > value.salaryMax) {
     res.json({ code: "error", message: "Lương tối đa phải lớn hơn hoặc bằng lương tối thiểu!" });
+    return;
+  }
+
+  req.body = value;
+  next();
+};
+
+/** Body cho POST /company/job/boost/:id */
+export const boostJob = (req, res, next) => {
+  const schema = Joi.object({
+    packageId: Joi.string()
+      .valid("daily", "prepaid7", "prepaid30")
+      .required()
+      .messages({
+        "any.only": "Gói đẩy tin không hợp lệ!",
+        "any.required": "Vui lòng chọn gói đẩy tin!",
+        "string.empty": "Vui lòng chọn gói đẩy tin!",
+      }),
+  });
+
+  const { error, value } = schema.validate(req.body || {}, {
+    abortEarly: true,
+    stripUnknown: true,
+    convert: true,
+  });
+
+  if (error) {
+    res.json({ code: "error", message: error.details[0].message });
     return;
   }
 

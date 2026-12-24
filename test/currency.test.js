@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { createExchangeRateService } from "../helper/exchange-rate.helper.js";
 import { jobPost } from "../validates/job.validate.js";
 import Job from "../model/job.model.js";
+import CreditWallet from "../model/credit-wallet.model.js";
+import CreditTransaction from "../model/credit-transaction.model.js";
 import { jobCreate, editJob, editJobPatch } from "../controller/company.controller.js";
 
 const DAY = 86_400_000;
@@ -95,13 +97,31 @@ test("legacy jobs default to USD while source currencies are validated by the mo
 
 test("create stores the employer's original RUB amount without conversion", async (t) => {
   let saved;
+  let postedTransaction;
+  const companyId = "012345678901234567890123";
   t.mock.method(Job.prototype, "save", async function () { saved = this.toObject(); return this; });
+  // Tạo tin giờ trừ 49 credit qua ví: mock lớp DB của ví/sổ cái cho unit test.
+  t.mock.method(CreditTransaction, "findOne", () => ({ lean: async () => null }));
+  t.mock.method(CreditWallet, "findOneAndUpdate", () => ({
+    lean: async () => ({ companyId, balance: 51 }),
+  }));
+  t.mock.method(CreditTransaction, "create", async (doc) => {
+    postedTransaction = doc;
+    return { ...doc, toObject: () => doc };
+  });
   let result;
-  await jobCreate({ account: { id: "012345678901234567890123" }, body: validBody() }, { json: (data) => { result = data; } });
+  await jobCreate({ account: { id: companyId }, body: { ...validBody(), durationDays: "30" } }, { json: (data) => { result = data; } });
   assert.equal(result.code, "success");
   assert.equal(saved.currency, "RUB");
   assert.equal(saved.salaryMin, 100000.25);
   assert.equal(saved.salaryMax, 150000.75);
+  assert.equal(saved.durationDays, 30);
+  assert.equal(saved.postingCredits, 49);
+  assert.ok(saved.expiresAt instanceof Date);
+  assert.equal(postedTransaction.type, "job_post");
+  assert.equal(postedTransaction.amount, 49);
+  assert.equal(postedTransaction.direction, "out");
+  assert.equal(result.balance, 51);
 });
 
 test("editing returns original money; an older client omitting currency preserves RUB", async (t) => {

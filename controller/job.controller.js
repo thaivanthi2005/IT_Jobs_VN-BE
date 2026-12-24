@@ -5,6 +5,7 @@ import {
   sanitizePlainText,
   sanitizeRichText,
 } from "../helper/sanitize.helper.js";
+import { isJobBoosted, publicJobFilter } from "../helper/job.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -22,14 +23,17 @@ export const detail = async (req, res) => {
       return;
     }
 
+    const now = new Date();
+    // Tin đã gỡ / hết hạn coi như không tồn tại với công khai.
     const record = await Job.findOne({
       _id: id,
+      ...publicJobFilter(now),
     });
 
     if (!record) {
       res.json({
         code: "error",
-        message: "Id không hợp lệ!",
+        message: "Công việc không tồn tại hoặc đã bị gỡ!",
       });
       return;
     }
@@ -37,6 +41,8 @@ export const detail = async (req, res) => {
     const jobDetail = {
       id: record.id,
       title: sanitizePlainText(record.title, 200),
+      boosted: isJobBoosted(record, now),
+      boostUntil: isJobBoosted(record, now) ? record.boostUntil : null,
       companyName: "",
       salaryMin: record.salaryMin,
       salaryMax: record.salaryMax,
@@ -115,7 +121,8 @@ export const applyPost = async (req, res) => {
       return;
     }
 
-    const existJob = await Job.findOne({ _id: dataCV.jobId });
+    // Không cho ứng tuyển tin đã gỡ / hết hạn.
+    const existJob = await Job.findOne({ _id: dataCV.jobId, ...publicJobFilter(new Date()) });
     if (!existJob) {
       res.json({
         code: "error",

@@ -9,6 +9,8 @@
     "dev": "nodemon index.js",
     "test:security": "node --test test/security.test.js test/cloudinary-storage.test.js",
     "test:currency": "node --test test/currency.test.js",
+    "test:credits": "node --test test/credits.test.js",
+    "test:credits:integration": "node --test test/credits.integration.test.js",
     "test:recruitment": "node --test test/recruitment.test.js"
   },
   "keywords": [

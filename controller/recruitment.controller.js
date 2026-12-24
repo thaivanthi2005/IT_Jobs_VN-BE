@@ -13,6 +13,7 @@ import {
   findMatchedSkills,
   toCandidateProfileDto,
 } from "../helper/recruitment.helper.js";
+import { publicJobFilter } from "../helper/job.helper.js";
 
 const isValidId = (id) => !!id && mongoose.Types.ObjectId.isValid(`${id}`);
 
@@ -163,7 +164,11 @@ export const recommendedCandidates = async (req, res) => {
       req.validatedQuery || {};
 
     const job = await Job.findOne(
-      { _id: jobId, companyId: req.account.id },
+      {
+        _id: jobId,
+        companyId: req.account.id,
+        ...publicJobFilter(new Date()),
+      },
       { title: 1, technologies: 1, position: 1, workingForm: 1 }
     ).lean();
 
@@ -339,7 +344,11 @@ export const candidateDetail = async (req, res) => {
 export const jobOptions = async (req, res) => {
   try {
     const jobs = await Job.find(
-      { companyId: req.account.id },
+      {
+        companyId: req.account.id,
+        status: { $ne: "removed" },
+        $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+      },
       { title: 1, position: 1 }
     )
       .sort({ createdAt: -1, _id: -1 })
@@ -461,14 +470,18 @@ export const createInvitation = async (req, res) => {
     }
 
     const job = await Job.findOne(
-      { _id: jobId, companyId: req.account.id },
+      {
+        _id: jobId,
+        companyId: req.account.id,
+        ...publicJobFilter(new Date()),
+      },
       { _id: 1 }
     ).lean();
 
     if (!job) {
       res.json({
         code: "error",
-        message: "Công việc không thuộc công ty bạn!",
+        message: "Công việc không thuộc công ty bạn hoặc đã hết hạn / bị gỡ!",
       });
       return;
     }

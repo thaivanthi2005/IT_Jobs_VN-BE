@@ -2,6 +2,7 @@ import AccountCompany from "../model/account-company.model.js";
 import City from "../model/city.model.js";
 import Job from "../model/job.model.js";
 import { sanitizePlainText } from "../helper/sanitize.helper.js";
+import { isJobBoosted } from "../helper/job.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -20,7 +21,12 @@ export const search = async (req, res) => {
      database was full. Building the filter unconditionally and letting an empty
      filter match everything is both simpler and correct. */
   {
-    const find = {};
+    const now = new Date();
+    const find = {
+      // Ẩn tin đã gỡ và tin đã hết hạn đăng; tin cũ không có các field này vẫn hiện.
+      status: { $ne: "removed" },
+      $and: [{ $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] }],
+    };
 
     // language
     if (req.query.language) {
@@ -113,14 +119,31 @@ export const search = async (req, res) => {
     }
     const skip = (page - 1) * limitItems;
 
-    const jobs = await Job.find(find)
-      .sort({ createdAt: "desc" })
-      .limit(limitItems)
-      .skip(skip);
+    /* Xếp hạng công khai (áp dụng cho home, /search, trang công ty):
+         1. Tin đang đẩy TOP (boostUntil > now) lên trước.
+         2. Trong nhóm đang đẩy: boostStartedAt mới hơn đứng trước.
+         3. Còn lại: createdAt mới hơn đứng trước.
+       Dùng aggregation để sắp xếp + phân trang đúng trên toàn bộ dữ liệu. */
+    const boostedExpr = { $gt: [{ $ifNull: ["$boostUntil", new Date(0)] }, now] };
+    const jobs = await Job.aggregate([
+      { $match: find },
+      {
+        $addFields: {
+          _isBoosted: { $cond: [boostedExpr, 1, 0] },
+          _boostSort: {
+            $cond: [boostedExpr, { $ifNull: ["$boostStartedAt", "$createdAt"] }, null],
+          },
+        },
+      },
+      { $sort: { _isBoosted: -1, _boostSort: -1, createdAt: -1, _id: -1 } },
+      { $skip: skip },
+      { $limit: limitItems },
+    ]);
 
     for (const item of jobs) {
+      const boosted = isJobBoosted(item, now);
       const itemFinal = {
-        id: item.id,
+        id: `${item._id}`,
         companyLogo: "",
         title: sanitizePlainText(item.title, 200),
         companyName: "",
@@ -133,6 +156,8 @@ export const search = async (req, res) => {
         technologies: (item.technologies || []).map((tech) =>
           sanitizePlainText(tech, 50)
         ),
+        boosted,
+        boostUntil: boosted ? item.boostUntil : null,
       };
 
       if (isValidId(item.companyId)) {

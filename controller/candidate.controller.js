@@ -6,6 +6,7 @@ import City from "../model/city.model.js";
 import Job from "../model/job.model.js";
 import RecruitmentInvitation from "../model/recruitment-invitation.model.js";
 import { sanitizePlainText } from "../helper/sanitize.helper.js";
+import { publicJobFilter } from "../helper/job.helper.js";
 import {
   buildCompanyRecommendationReason,
   buildSkillMatchers,
@@ -228,8 +229,10 @@ export const patchProfile = async (req, res) => {
 
 /** Công ty mới có việc làm — phần "khám phá chung" khi hồ sơ thiếu dữ liệu. */
 const buildExploreCompanies = async (limitItems) => {
+  const now = new Date();
   const groups = await Job.aggregate([
-    { $match: { companyId: { $type: "string" } } },
+    // Chỉ đếm tin còn hiển thị công khai (chưa gỡ, chưa hết hạn).
+    { $match: { companyId: { $type: "string" }, ...publicJobFilter(now) } },
     {
       $group: {
         _id: "$companyId",
@@ -320,8 +323,9 @@ export const recommendedCompanies = async (req, res) => {
     /* Chỉ lấy job có công nghệ trùng CHÍNH XÁC sau chuẩn hoá: "React" không
        được coi là "ReactJS". Regex neo hai đầu, escape ký tự đặc biệt. */
     const matchers = buildSkillMatchers(skills);
+    const now = new Date();
     const jobs = await Job.find(
-      { technologies: { $in: matchers } },
+      { ...publicJobFilter(now), technologies: { $in: matchers } },
       {
         companyId: 1,
         title: 1,
@@ -379,7 +383,7 @@ export const recommendedCompanies = async (req, res) => {
     // Tổng số job của từng công ty: một aggregate, không query theo từng card.
     const totals = companyIds.length
       ? await Job.aggregate([
-          { $match: { companyId: { $in: companyIds } } },
+          { $match: { companyId: { $in: companyIds }, ...publicJobFilter(now) } },
           { $group: { _id: "$companyId", total: { $sum: 1 } } },
         ])
       : [];

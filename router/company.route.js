@@ -4,6 +4,7 @@ import * as recruitmentValidate from "../validates/recruitment.validate.js";
 import * as jobValidate from "../validates/job.validate.js";
 import * as twoFactorValidate from "../validates/twoFactor.validate.js";
 import * as companyController from "../controller/company.controller.js";
+import * as boostController from "../controller/boost.controller.js";
 import * as recruitmentController from "../controller/recruitment.controller.js";
 import * as authMiddleware from "../middleware/auth.middleware.js";
 import * as twoFactorMiddleware from "../middleware/twoFactor.middleware.js";
@@ -89,6 +90,25 @@ router.patch(
   companyController.editJobPatch
 );
 
+/* Đẩy tin lên TOP: trả credit (gói ngày hoặc trả trước) và gỡ đẩy. */
+router.post(
+  "/job/boost/:id",
+  authMiddleware.verifyTokenCompany,
+  rateLimitMiddleware.walletLimiter,
+  validateObjectId(),
+  jobValidate.boostJob,
+  boostController.boostJob
+);
+
+router.delete(
+  "/job/boost/:id",
+  authMiddleware.verifyTokenCompany,
+  validateObjectId(),
+  boostController.unboostJob
+);
+
+/* Gỡ tin: ẩn tin (không xoá cứng), dừng trừ đẩy ngày, hoàn 50% ngày chưa dùng
+   nếu đang đẩy gói trả trước. */
 router.delete(
   "/job/delete/:id",
   authMiddleware.verifyTokenCompany,

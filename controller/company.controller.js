@@ -27,6 +27,24 @@ import {
   sanitizeRichText,
 } from "../helper/sanitize.helper.js";
 import { escapeRegex } from "../helper/recruitment.helper.js";
+import {
+  POSTING_PACKAGES,
+  DAY_MS,
+  insufficientCreditMessage,
+} from "../config/credits.js";
+import {
+  debitCredits,
+  creditCredits,
+  refundPrepaidBoost,
+  getWalletBalance,
+} from "../service/credit.service.js";
+import {
+  isJobBoosted,
+  isJobExpired,
+  getEmployerJobStatus,
+  sortJobsForPublicDisplay,
+  publicJobFilter,
+} from "../helper/job.helper.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -340,9 +358,20 @@ export const profilePatch = async (req, res) => {
 
 export const jobCreate = async (req, res) => {
   try {
+    const companyId = req.account.id;
+    const durationDays = POSTING_PACKAGES[`${req.body.durationDays}`]
+      ? Number(req.body.durationDays)
+      : 30;
+    const postingPackage = POSTING_PACKAGES[durationDays];
+    const now = new Date();
+    // Tạo sẵn _id để dùng làm idempotencyKey cho giao dịch trừ credit.
+    const jobId = new mongoose.Types.ObjectId();
+    const title = sanitizePlainText(req.body.title, 200);
+
     const dataJob = {
-      companyId: req.account.id, // Luôn lấy theo token, không tin dữ liệu client gửi
-      title: sanitizePlainText(req.body.title, 200),
+      _id: jobId,
+      companyId, // Luôn lấy theo token, không tin dữ liệu client gửi
+      title,
       salaryMin: Number(req.body.salaryMin) || 0,
       salaryMax: Number(req.body.salaryMax) || 0,
       currency: req.body.currency || "USD",
@@ -355,6 +384,19 @@ export const jobCreate = async (req, res) => {
         .filter(Boolean),
       description: sanitizeRichText(req.body.description),
       images: [],
+      // Vòng đời tin & phí đăng tin
+      status: "active",
+      durationDays: postingPackage.durationDays,
+      postingCredits: postingPackage.credits,
+      expiresAt: new Date(now.getTime() + postingPackage.durationDays * DAY_MS),
+      removedAt: null,
+      boostMode: "none",
+      boostStartedAt: null,
+      boostUntil: null,
+      boostPackageDays: 0,
+      boostCreditsPaid: 0,
+      autoRenewBoost: false,
+      boostChargeSeq: 0,
     };
 
     // Xử lý mảng images
@@ -364,12 +406,65 @@ export const jobCreate = async (req, res) => {
       }
     }
 
+    /* Trừ credit trước khi lưu tin: thao tác nguyên tử, không bao giờ âm ví.
+       Credit đăng tin KHÔNG được hoàn khi nhà tuyển dụng gỡ tin sau này. */
+    let debit;
+    try {
+      debit = await debitCredits({
+        companyId,
+        credits: postingPackage.credits,
+        type: "job_post",
+        description: `Đăng tin "${title}" ${postingPackage.durationDays} ngày`,
+        idempotencyKey: `job_post:${jobId}`,
+        meta: { jobId: `${jobId}`, durationDays: postingPackage.durationDays },
+      });
+    } catch (error) {
+      if (error?.code === "INSUFFICIENT_CREDITS") {
+        res.json({
+          code: "error",
+          message: insufficientCreditMessage(
+            postingPackage.credits,
+            error.balance,
+            `đăng tin ${postingPackage.durationDays} ngày`
+          ),
+        });
+        return;
+      }
+      throw error;
+    }
+
     const newRecord = new JobCompany(dataJob);
-    await newRecord.save();
+    try {
+      await newRecord.save();
+    } catch (error) {
+      // Lưu tin thất bại => hoàn lại credit vừa trừ để không mất tiền oan.
+      if (debit && !debit.duplicate) {
+        await creditCredits({
+          companyId,
+          credits: postingPackage.credits,
+          type: "job_post_refund",
+          description: `Hoàn credit do đăng tin "${title}" không thành công`,
+          idempotencyKey: `job_post_refund:${jobId}`,
+          meta: { jobId: `${jobId}` },
+        }).catch((refundError) =>
+          console.error("[job-create-refund]", refundError.message)
+        );
+      }
+      throw error;
+    }
 
     res.json({
       code: "success",
-      message: "Tạo công việc thành công!",
+      message:
+        `Tạo công việc thành công! Đã trừ ${postingPackage.credits} credit ` +
+        `cho thời hạn ${postingPackage.durationDays} ngày.`,
+      balance: debit.balance,
+      job: {
+        id: `${jobId}`,
+        durationDays: postingPackage.durationDays,
+        creditsCharged: postingPackage.credits,
+        expiresAt: dataJob.expiresAt,
+      },
     });
   } catch (error) {
     console.error(error);
@@ -392,6 +487,8 @@ export const jobList = async (req, res) => {
 
     const find = {
       companyId: req.account.id,
+      // Tin đã gỡ được giữ trong DB nhưng ẩn khỏi danh sách quản lý.
+      status: { $ne: "removed" },
     };
     const limitItems = 3;
     let page = 1;
@@ -423,7 +520,9 @@ export const jobList = async (req, res) => {
       });
     }
 
+    const now = new Date();
     for (const item of jobs) {
+      const boosted = isJobBoosted(item, now);
       dataFinal.push({
         id: item.id,
         companyLogo: req.account.logo || "",
@@ -438,6 +537,19 @@ export const jobList = async (req, res) => {
         technologies: (item.technologies || []).map((tech) =>
           sanitizePlainText(tech, 50)
         ),
+        // Thông tin phí đăng tin / hạn tin / đẩy TOP cho trang quản lý
+        status: getEmployerJobStatus(item, now),
+        durationDays: Number(item.durationDays) || 30,
+        postingCredits: Number(item.postingCredits) || 0,
+        expiresAt: item.expiresAt || null,
+        createdAt: item.createdAt,
+        boosted,
+        boostMode: boosted ? item.boostMode || "none" : "none",
+        boostStartedAt: boosted ? item.boostStartedAt || null : null,
+        boostUntil: boosted ? item.boostUntil || null : null,
+        boostPackageDays: boosted ? Number(item.boostPackageDays) || 0 : 0,
+        boostCreditsPaid: boosted ? Number(item.boostCreditsPaid) || 0 : 0,
+        autoRenewBoost: Boolean(boosted && item.autoRenewBoost),
       });
     }
 
@@ -446,6 +558,7 @@ export const jobList = async (req, res) => {
       message: "Lấy danh sách công việc thành công!",
       jobs: dataFinal,
       totalPage: totalPage,
+      balance: await getWalletBalance(req.account.id),
     });
   } catch (error) {
     console.error(error);
@@ -473,7 +586,7 @@ export const editJob = async (req, res) => {
       companyId: req.account.id,
     });
 
-    if (!jobDetail) {
+    if (!jobDetail || jobDetail.status === "removed") {
       res.json({
         code: "error",
         message: "Id không hợp lệ!",
@@ -481,8 +594,17 @@ export const editJob = async (req, res) => {
       return;
     }
 
+    if (isJobExpired(jobDetail)) {
+      res.json({
+        code: "error",
+        message: "Tin tuyển dụng đã hết hạn, không thể chỉnh sửa!",
+      });
+      return;
+    }
+
     /* Trả từng field đã làm sạch thay vì cả document: document có thể chứa dữ
        liệu cũ (lưu trước khi bật sanitize) hoặc field nội bộ không cần cho FE. */
+    const boosted = isJobBoosted(jobDetail);
     res.json({
       code: "success",
       message: "Thành công!",
@@ -499,6 +621,13 @@ export const editJob = async (req, res) => {
         ),
         description: sanitizeRichText(jobDetail.description),
         images: jobDetail.images || [],
+        durationDays: Number(jobDetail.durationDays) || 30,
+        postingCredits: Number(jobDetail.postingCredits) || 0,
+        expiresAt: jobDetail.expiresAt || null,
+        boosted,
+        boostMode: boosted ? jobDetail.boostMode || "none" : "none",
+        boostUntil: boosted ? jobDetail.boostUntil || null : null,
+        autoRenewBoost: Boolean(boosted && jobDetail.autoRenewBoost),
       },
     });
   } catch (error) {
@@ -527,10 +656,18 @@ export const editJobPatch = async (req, res) => {
       companyId: req.account.id,
     });
 
-    if (!jobDetail) {
+    if (!jobDetail || jobDetail.status === "removed") {
       res.json({
         code: "error",
         message: "Id không hợp lệ!",
+      });
+      return;
+    }
+
+    if (isJobExpired(jobDetail)) {
+      res.json({
+        code: "error",
+        message: "Tin tuyển dụng đã hết hạn, không thể chỉnh sửa!",
       });
       return;
     }
@@ -580,6 +717,15 @@ export const editJobPatch = async (req, res) => {
   }
 };
 
+/**
+ * [DELETE] /company/job/delete/:id — "gỡ" tin tuyển dụng.
+ *
+ * Không xoá cứng: chuyển status -> "removed" để ẩn khỏi công khai và dừng mọi
+ * khoản trừ đẩy tin hàng ngày, nhưng vẫn giữ dữ liệu trong DB.
+ * - Credit đăng tin: không hoàn.
+ * - Đẩy tin theo ngày: dừng ngay, không hoàn (chưa trả trước).
+ * - Đẩy tin trả trước còn hạn: hoàn 50% giá trị những ngày chưa dùng vào ví.
+ */
 export const deleteJobDel = async (req, res) => {
   try {
     const id = req.params.id;
@@ -592,33 +738,68 @@ export const deleteJobDel = async (req, res) => {
       return;
     }
 
-    const jobDetail = await JobCompany.findOne({
-      _id: id,
-      companyId: req.account.id,
-    });
+    const now = new Date();
+    /* Claim nguyên tử trạng thái "removed": nếu 2 request gỡ cùng lúc thì chỉ
+       request đầu nhận được document cũ và được hoàn tiền 1 lần. */
+    const jobDetail = await JobCompany.findOneAndUpdate(
+      {
+        _id: id,
+        companyId: req.account.id,
+        status: { $ne: "removed" },
+      },
+      {
+        $set: {
+          status: "removed",
+          removedAt: now,
+          autoRenewBoost: false,
+          boostMode: "none",
+          boostUntil: null,
+          boostStartedAt: null,
+          boostPackageDays: 0,
+          boostCreditsPaid: 0,
+        },
+        $inc: { boostChargeSeq: 1 },
+      },
+      { new: false }
+    );
 
     if (!jobDetail) {
       res.json({
         code: "error",
-        message: "Id không hợp lệ!",
+        message: "Không tìm thấy công việc này hoặc tin đã được gỡ!",
       });
       return;
     }
 
-    await JobCompany.deleteOne({
-      _id: id,
-      companyId: req.account.id,
-    });
+    const refund = await refundPrepaidBoost({ job: jobDetail, now, reason: "job_removed" });
+
+    let message = "Đã gỡ tin tuyển dụng!";
+    if (refund.refundCredits > 0) {
+      message +=
+        ` Hoàn ${refund.refundCredits} credit (50% giá trị ${refund.unusedDays} ` +
+        `ngày đẩy TOP chưa dùng; đã dùng ${refund.usedDays}/${refund.packageDays} ngày).`;
+    } else if (jobDetail.boostMode === "daily" && isJobBoosted(jobDetail, now)) {
+      message += " Đã dừng trừ credit đẩy tin hàng ngày.";
+    }
 
     res.json({
       code: "success",
-      message: "Đã xóa!",
+      message,
+      balance: refund.balance,
+      refund: {
+        credits: refund.refundCredits,
+        usedDays: refund.usedDays,
+        unusedDays: refund.unusedDays,
+        packageDays: refund.packageDays,
+        packageCredits: refund.packageCredits,
+        unusedValue: refund.unusedValue,
+      },
     });
   } catch (error) {
     console.error(error);
     res.json({
       code: "error",
-      message: "Id không hợp lệ!",
+      message: "Không thể gỡ tin tuyển dụng. Vui lòng thử lại!",
     });
   }
 };
@@ -656,10 +837,16 @@ export const list = async (req, res) => {
       }
     }
 
+    const listNow = new Date();
     if (hasJobs) {
-      /* Chỉ công ty có ít nhất một tin: một aggregate, không query theo card. */
+      /* Chỉ công ty có ít nhất một tin còn hiển thị công khai. */
       const grouped = await Job.aggregate([
-        { $match: { companyId: { $type: "string" } } },
+        {
+          $match: {
+            companyId: { $type: "string" },
+            ...publicJobFilter(listNow),
+          },
+        },
         { $group: { _id: "$companyId" } },
       ]);
       filter._id = {
@@ -692,7 +879,12 @@ export const list = async (req, res) => {
         : [],
       companyIds.length
         ? Job.aggregate([
-            { $match: { companyId: { $in: companyIds } } },
+            {
+              $match: {
+                companyId: { $in: companyIds },
+                ...publicJobFilter(listNow),
+              },
+            },
             { $group: { _id: "$companyId", total: { $sum: 1 } } },
           ])
         : [],
@@ -766,12 +958,15 @@ export const detail = async (req, res) => {
       description: sanitizeRichText(record.description),
     };
 
-    // Danh sách việc làm
-    const jobList = await Job.find({
-      companyId: record.id,
-    }).sort({
-      createdAt: "desc",
-    });
+    // Danh sách việc làm: ẩn tin đã gỡ / hết hạn, tin đang đẩy TOP xếp trước
+    const now = new Date();
+    const jobList = sortJobsForPublicDisplay(
+      await Job.find({
+        companyId: record.id,
+        ...publicJobFilter(now),
+      }).lean(),
+      now
+    );
 
     const dataFinal = [];
 
@@ -782,8 +977,9 @@ export const detail = async (req, res) => {
       : null);
 
     for (const item of jobList) {
+      const boosted = isJobBoosted(item, now);
       dataFinal.push({
-        id: item.id,
+        id: `${item._id}`,
         companyLogo: record.logo || "",
         title: sanitizePlainText(item.title, 200),
         companyName: sanitizePlainText(record.companyName, 200),
@@ -796,6 +992,8 @@ export const detail = async (req, res) => {
         technologies: (item.technologies || []).map((tech) =>
           sanitizePlainText(tech, 50)
         ),
+        boosted,
+        boostUntil: boosted ? item.boostUntil : null,
       });
     }
 
