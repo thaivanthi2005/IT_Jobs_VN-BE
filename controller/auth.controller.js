@@ -1,8 +1,10 @@
 import jwt from "jsonwebtoken";
 import AccountUser from "../model/account-user.model.js";
 import AccountCompany from "../model/account-company.model.js";
+import AccountAdmin from "../model/account-admin.model.js";
 import { getCookieOptions } from "../helper/cookie.helper.js";
 import { isTokenVersionValid } from "../helper/session.helper.js";
+import { getAdminPermissions, getAdminRoleLabel } from "../config/admin.js";
 import { PENDING_COOKIE } from "../middleware/twoFactor.middleware.js";
 import {
   sanitizePlainText,
@@ -28,7 +30,7 @@ export const check = async (req, res) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET, {
       algorithms: ["HS256"],
     });
-    const { id, email, purpose } = decoded;
+    const { id, email, purpose, role } = decoded;
 
     // Token của luồng khác (reset mật khẩu / chờ 2FA) không phải phiên đăng nhập
     if (purpose) {
@@ -50,6 +52,36 @@ export const check = async (req, res) => {
       return;
     }
 
+    // ADMIN — tài khoản quản trị nằm ở collection riêng, token role="admin"
+    if (role === "admin") {
+      const existAccountAdmin = await AccountAdmin.findOne({ _id: id, email });
+      if (
+        !existAccountAdmin ||
+        existAccountAdmin.isActive === false ||
+        !isTokenVersionValid(decoded, existAccountAdmin)
+      ) {
+        res.clearCookie("token", getCookieOptions(undefined, req));
+        res.json({
+          code: "error",
+          message: "Phiên đăng nhập không hợp lệ hoặc đã hết hiệu lực. Vui lòng đăng nhập lại!",
+        });
+        return;
+      }
+      res.json({
+        code: "success",
+        message: "TOKEN HỢP LỆ",
+        infoAdmin: {
+          id: existAccountAdmin.id,
+          fullName: sanitizePlainText(existAccountAdmin.fullName, 100) || "Quản trị viên",
+          email: existAccountAdmin.email,
+          role: existAccountAdmin.role,
+          roleLabel: getAdminRoleLabel(existAccountAdmin.role),
+          permissions: getAdminPermissions(existAccountAdmin.role),
+        },
+      });
+      return;
+    }
+
     // USER
     const existAccountUser = await AccountUser.findOne({
       _id: id,
@@ -57,6 +89,11 @@ export const check = async (req, res) => {
     });
 
     if (existAccountUser) {
+      if (existAccountUser.isActive === false) {
+        res.clearCookie("token", getCookieOptions(undefined, req));
+        res.json({ code: "error", message: "Tài khoản đã bị khoá. Vui lòng liên hệ bộ phận hỗ trợ!" });
+        return;
+      }
       // Phiên đã bị thu hồi do đổi mật khẩu => coi như chưa đăng nhập
       if (!isTokenVersionValid(decoded, existAccountUser)) {
         res.clearCookie("token", getCookieOptions(undefined, req));
@@ -89,6 +126,11 @@ export const check = async (req, res) => {
     });
 
     if (existAccountCompany) {
+      if (existAccountCompany.isActive === false) {
+        res.clearCookie("token", getCookieOptions(undefined, req));
+        res.json({ code: "error", message: "Tài khoản đã bị khoá. Vui lòng liên hệ bộ phận hỗ trợ!" });
+        return;
+      }
       // Phiên đã bị thu hồi do đổi mật khẩu
       if (!isTokenVersionValid(decoded, existAccountCompany)) {
         res.clearCookie("token", getCookieOptions(undefined, req));

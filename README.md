@@ -46,7 +46,9 @@ Backend RESTful API cho nền tảng tuyển dụng việc làm IT trực tuyế
 Product_JOB_BE_JS/
 ├── config/                  # Cấu hình kết nối CSDL (database.js)
 ├── controller/              # Xử lý logic nghiệp vụ API
-│   ├── auth.controller.js   # Kiểm tra token phiên, đăng xuất
+│   ├── admin.controller.js  # Quản trị: dashboard, tài khoản, kiểm duyệt tin, đơn nạp, sổ cái credit
+│   ├── admin.helpers.js     # Helper dùng chung cho controller quản trị
+│   ├── auth.controller.js   # Kiểm tra token phiên (user/company/admin), đăng xuất
 │   ├── city.controller.js   # Danh mục tỉnh/thành phố
 │   ├── company.controller.js# Nghiệp vụ Nhà tuyển dụng & Quản lý hồ sơ CV
 │   ├── job.controller.js    # Chi tiết việc làm & Ứng tuyển CV
@@ -54,20 +56,23 @@ Product_JOB_BE_JS/
 │   └── user.controller.js   # Đăng ký, đăng nhập, cập nhật hồ sơ Ứng viên
 ├── helper/                  # Cấu hình Cloudinary & Multer Storage
 ├── middleware/              # Các tầng bảo vệ request
-│   ├── auth.middleware.js   # Xác thực JWT Token & Phân quyền User/Company
+│   ├── auth.middleware.js   # Xác thực JWT Token & phân quyền User/Company/Admin (RBAC)
 │   ├── rateLimit.middleware.js # Giới hạn tần suất request (chống DDoS/Brute-force)
 │   ├── sanitize.middleware.js  # Lọc NoSQL injection trong body
 │   ├── upload.middleware.js    # Kiểm tra kích thước và định dạng file upload
 │   └── validateObjectId.middleware.js # Kiểm tra tính hợp lệ của MongoDB ObjectId
-├── model/                   # Mongoose Schemas (AccountUser, AccountCompany, Job, CV, City)
+├── model/                   # Mongoose Schemas (AccountUser, AccountCompany, AccountAdmin, Job, CV, City, ...)
 ├── router/                  # Định tuyến API
+│   ├── admin.route.js
 │   ├── auth.route.js
 │   ├── city.route.js
 │   ├── company.route.js
 │   ├── index.route.js       # Router tổng hợp
 │   ├── job.route.js
 │   ├── search.route.js
-│   └── user.route.js
+│   ├── user.route.js
+│   └── wallet.route.js
+├── scripts/                 # Script tiện ích (vd: seed-admin.js tạo tài khoản quản trị)
 ├── validates/               # Schema validation bằng Joi
 ├── docs/                    # Chính sách bảo mật, xử lý sự cố, nhận thức bảo mật
 ├── .dockerignore            # Loại bỏ file thừa khi build Docker
@@ -103,6 +108,7 @@ Hệ thống được thiết kế theo các tiêu chuẩn bảo mật OWASP:
 | 15 | **Tách mục đích token** | `purpose`: `reset` / `2fa-pending` / (rỗng = phiên thật) | Dùng lẫn token giữa các luồng |
 | 16 | **Chống XSS (Stored + Reflected)** | `helper/sanitize.helper.js` + `middleware/sanitize.middleware.js`: allowlist thẻ, bỏ `on*`, chặn `javascript:`/`data:`, escape email | Chèn mã vào mô tả việc làm / tên công ty (FE render bằng `dangerouslySetInnerHTML`) |
 | 17 | **CSP chặt + HSTS** | `helmet` với `default-src 'none'`, `frame-ancestors 'none'`, `X-Frame-Options: DENY` | Lớp chặn cuối nếu payload lọt qua; clickjacking, SSL-strip |
+| 18 | **Tách vai trò quản trị (RBAC)** | Collection riêng `accounts-admin`, JWT `role: "admin"`, `verifyTokenAdmin` + `requirePermission` theo từng route | Ứng viên/công ty gọi API quản trị, hoặc quản trị viên thiếu quyền thực hiện thao tác nhạy cảm |
 
 ### Luồng đăng nhập 2 lớp
 
@@ -247,6 +253,26 @@ EMAIL_PASS=
 - Cron bảo trì: `MAINTENANCE_CRON_ENABLED`, `MAINTENANCE_CRON_INTERVAL_MS` (mặc định 60 giây).
 - Test: `npm run test:credits`, `npm run test:notifications`, `npm run test:topup-orders`; test tích hợp cần MongoDB local với `TEST_MONGO_URI=... npm run test:credits:integration`, `test:notifications:integration`, `test:topup-orders:integration`.
 
+### Khu vực quản trị (Admin)
+
+- **Tài khoản quản trị tách riêng** ở collection `accounts-admin`, không dùng chung với ứng viên/nhà tuyển dụng. Token quản trị có `role: "admin"` nên không gọi được API ứng viên/công ty và ngược lại. Mỗi request, `verifyTokenAdmin` đọc lại tài khoản trong DB để kiểm tra `isActive` và `tokenVersion`.
+- **Tạo tài khoản quản trị đầu tiên** (mật khẩu tối thiểu 8 ký tự, không lưu vào git):
+  ```bash
+  ADMIN_EMAIL=admin@yourdomain.com ADMIN_PASSWORD='MatKhauManh123!' ADMIN_NAME='Quản trị viên' ADMIN_ROLE=super_admin npm run seed:admin
+  ```
+  Chạy lại script với cùng email sẽ cập nhật tên/mật khẩu/role, mở khoá và thu hồi mọi phiên cũ. Role hợp lệ: `super_admin`, `admin`, `moderator`, `accountant`.
+- **Phân quyền RBAC** (`config/admin.js`, kiểm tra ở từng route bằng `requirePermission`):
+  - `super_admin`, `admin`: toàn bộ quyền.
+  - `moderator`: xem dashboard, xem tài khoản/công ty, xem tin, gỡ/khôi phục tin, xem đơn nạp, xem sổ cái credit; **không** được khoá tài khoản, đối soát VNPay, cộng credit thủ công hay xem audit log.
+  - `accountant`: dashboard, xem tài khoản/công ty/tin, xem + đối soát đơn nạp, xem sổ cái + cộng credit thủ công; **không** được kiểm duyệt tin hay khoá tài khoản.
+- **Nghiệp vụ chính**:
+  - Khoá/mở khoá tài khoản ứng viên & nhà tuyển dụng (`isActive`, `lockedAt`, `lockedReason`, `lockedBy`); khoá sẽ tăng `tokenVersion` để thu hồi phiên ngay và chặn đăng nhập.
+  - Gỡ tin vi phạm (`removedBy: "admin"`, lưu lý do, dừng đẩy TOP ngay, **không hoàn credit đăng tin/đẩy tin**), tạo thông báo in-app, ghi audit; khôi phục tin admin đã gỡ nếu còn hạn (gói đẩy TOP không tự bật lại). Tin do nhà tuyển dụng tự gỡ hoặc đã hết hạn thì không khôi phục.
+  - Đối soát VNPay đơn lẻ/hàng loạt đơn `pending`; xem chi tiết đơn kèm giao dịch sổ cái.
+  - Cộng credit thủ công (`admin_refund`) có lý do, `idempotencyKey` chống trùng, thông báo cho công ty và ghi audit.
+  - Mọi thao tác nhạy cảm được ghi vào `admin-audit-logs` (xem qua `GET /admin/audit-logs`).
+- Test: `npm run test:admin`; test tích hợp cần MongoDB local: `TEST_MONGO_URI=... npm run test:admin:integration`.
+
 ---
 
 ## 6. Danh sách API Endpoints
@@ -309,6 +335,33 @@ EMAIL_PASS=
 | `GET` | `/company/list` | Public | Danh sách công ty công khai (phân trang) |
 | `GET` | `/company/detail/:id` | Public | Chi tiết hồ sơ công ty và các job đang tuyển |
 | `GET` | `/city/list` | Public | Lấy danh mục tỉnh / thành phố |
+
+### 🛡️ Quản trị (Admin)
+| Phương thức | Endpoint | Quyền hạn | Mô tả |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/admin/login` | Public (rate limit + khoá tài khoản) | Đăng nhập quản trị, phát cookie phiên `token` role `admin` |
+| `POST` | `/admin/logout` | CSRF | Đăng xuất quản trị (xoá cookie phiên) |
+| `GET` | `/admin/me` | Admin | Thông tin quản trị viên hiện tại + danh sách quyền |
+| `GET` | `/admin/dashboard` | `dashboard:view` | Doanh thu theo tổng/ngày/tháng/gói, số đơn theo trạng thái, credit đã bán/đã dùng/đã hoàn, top công ty, số liệu tài khoản/tin |
+| `GET` | `/admin/users` | `accounts:read` | Danh sách ứng viên (tìm kiếm, lọc `status=active\|locked`, phân trang) |
+| `GET` | `/admin/users/:id` | `accounts:read` | Chi tiết tài khoản ứng viên |
+| `PATCH` | `/admin/users/:id/lock` | `accounts:manage` | Khoá tài khoản ứng viên (body `reason`), thu hồi phiên |
+| `PATCH` | `/admin/users/:id/unlock` | `accounts:manage` | Mở khoá tài khoản ứng viên |
+| `GET` | `/admin/companies` | `accounts:read` | Danh sách nhà tuyển dụng kèm số dư ví và số tin |
+| `GET` | `/admin/companies/:id` | `accounts:read` | Chi tiết nhà tuyển dụng + ví + thống kê đơn/tin + giao dịch gần đây |
+| `PATCH` | `/admin/companies/:id/lock` | `accounts:manage` | Khoá tài khoản nhà tuyển dụng (body `reason`), thu hồi phiên |
+| `PATCH` | `/admin/companies/:id/unlock` | `accounts:manage` | Mở khoá tài khoản nhà tuyển dụng |
+| `GET` | `/admin/jobs` | `jobs:read` | Danh sách tin (tìm kiếm, lọc `status=all\|active\|expired\|removed\|boosted`, `companyId`, phân trang) |
+| `GET` | `/admin/jobs/:id` | `jobs:read` | Chi tiết tin + công ty + giao dịch credit liên quan |
+| `POST` | `/admin/jobs/:id/remove` | `jobs:moderate` | Gỡ tin vi phạm (body `reason`), dừng đẩy TOP, **không hoàn credit**, thông báo + audit |
+| `POST` | `/admin/jobs/:id/restore` | `jobs:moderate` | Khôi phục tin do admin gỡ (nếu còn hạn) |
+| `GET` | `/admin/orders` | `orders:read` | Danh sách đơn nạp toàn hệ thống (lọc `status`, `reconcileStatus`, `companyId`, `keyword`, `from`, `to`) |
+| `GET` | `/admin/orders/:id` | `orders:read` | Chi tiết đơn nạp + công ty + giao dịch sổ cái |
+| `POST` | `/admin/orders/:id/reconcile` | `orders:reconcile` | Đối soát một đơn với VNPay QueryDR |
+| `POST` | `/admin/orders/reconcile-pending` | `orders:reconcile` | Đối soát hàng loạt đơn đang `pending` (body `limit`, `olderThanMinutes`) |
+| `GET` | `/admin/credits/transactions` | `credits:read` | Sổ cái credit toàn hệ thống (lọc `type`, `direction`, `companyId`, `keyword`, `from`, `to`) |
+| `POST` | `/admin/credits/refund` | `credits:refund` | Cộng credit thủ công (body `companyId`, `credits`, `reason`, `idempotencyKey?`), ghi `admin_refund` + thông báo + audit |
+| `GET` | `/admin/audit-logs` | `audit:read` | Nhật ký thao tác quản trị (lọc `action`, `targetType`, `adminId`) |
 
 ---
 

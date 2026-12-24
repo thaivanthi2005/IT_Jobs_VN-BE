@@ -20,6 +20,11 @@ const schema = new mongoose.Schema(
        và tăng `tokenVersion` để thu hồi toàn bộ token cũ sau khi đổi mật khẩu. */
     loginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
+    /* Khoá tài khoản bởi quản trị viên (tài liệu cũ coi như đang hoạt động). */
+    isActive: { type: Boolean, default: true },
+    lockedAt: { type: Date, default: null },
+    lockedReason: { type: String, default: "" },
+    lockedBy: { type: String, default: "" },
     tokenVersion: { type: Number, default: 0 },
   },
   {

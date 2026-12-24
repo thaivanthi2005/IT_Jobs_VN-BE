@@ -15,7 +15,10 @@
     "test:notifications": "node --test test/notifications.test.js",
     "test:notifications:integration": "node --test test/notifications.integration.test.js",
     "test:topup-orders": "node --test test/topup-orders.test.js",
-    "test:topup-orders:integration": "node --test test/topup-orders.integration.test.js"
+    "test:topup-orders:integration": "node --test test/topup-orders.integration.test.js",
+    "test:admin": "node --test test/admin.test.js",
+    "test:admin:integration": "node --test test/admin.integration.test.js",
+    "seed:admin": "node scripts/seed-admin.js"
   },
   "keywords": [
     "express",

@@ -20,6 +20,11 @@ export const signSessionToken = (account, role) => {
     role,
     tv: Number(account.tokenVersion ?? 0),
   };
+  // Với quản trị, giữ thêm role nghiệp vụ (super_admin/admin/moderator/accountant)
+  // để FE hiển thị đúng nhãn; middleware vẫn đọc role mới nhất từ DB mỗi request.
+  if (role === "admin") {
+    payload.adminRole = account.adminRole ?? account.role;
+  }
 
   return jwt.sign(payload, `${process.env.JWT_SECRET}`, {
     algorithm: "HS256",

@@ -26,6 +26,16 @@ const schema = new mongoose.Schema(
     postingCredits: { type: Number, default: 0 },
     expiresAt: { type: Date, default: null, index: true },
     removedAt: { type: Date, default: null },
+    /* Ai gỡ tin: "company" (nhà tuyển dụng tự gỡ, có thể hoàn 50% boost trả
+       trước) hoặc "admin" (vi phạm, KHÔNG hoàn bất kỳ credit nào). */
+    removedBy: {
+      type: String,
+      enum: ["", "company", "admin"],
+      default: "",
+    },
+    removalReason: { type: String, default: "" },
+    moderatedBy: { type: String, default: "" },
+    moderatedAt: { type: Date, default: null },
 
     /* ===== Đẩy tin lên TOP ===== */
     // none | daily (trừ 15 credit/ngày) | prepaid (trả trước 7/30 ngày)

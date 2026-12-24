@@ -7,6 +7,7 @@ export const CREDIT_TRANSACTION_TYPES = [
   "boost_daily", // đẩy tin theo ngày (trừ từng ngày)
   "boost_prepaid", // đẩy tin trả trước
   "boost_refund", // hoàn 50% giá trị ngày chưa dùng khi gỡ đẩy trả trước
+  "admin_refund", // quản trị viên cấp/hoàn credit thủ công (có lý do, ghi audit)
 ];
 
 /**

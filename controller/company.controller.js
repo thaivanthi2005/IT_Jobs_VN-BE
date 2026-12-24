@@ -182,6 +182,15 @@ export const loginPost = async (req, res) => {
       return;
     }
 
+    // Tài khoản bị quản trị viên khoá thì dừng ở đây, không phát phiên/OTP
+    if (existAccount.isActive === false) {
+      res.json({
+        code: "error",
+        message: "Tài khoản đã bị khoá. Vui lòng liên hệ bộ phận hỗ trợ!",
+      });
+      return;
+    }
+
     await clearLoginAttempts(AccountCompany, existAccount.id);
 
     // Tắt 2FA có chủ đích (MFA_REQUIRED=false) => phát phiên ngay

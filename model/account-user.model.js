@@ -16,6 +16,12 @@ const schema = new mongoose.Schema(
        `loginAttempts` đếm số lần sai liên tiếp, chạm ngưỡng thì ghi `lockUntil`. */
     loginAttempts: { type: Number, default: 0 },
     lockUntil: { type: Date, default: null },
+    /* Khoá tài khoản bởi quản trị viên. Tài liệu cũ chưa có field này được
+       coi là đang hoạt động (`isActive !== false`). */
+    isActive: { type: Boolean, default: true },
+    lockedAt: { type: Date, default: null },
+    lockedReason: { type: String, default: "" },
+    lockedBy: { type: String, default: "" },
     /* Số hiệu phiên. Nằm trong payload JWT và được so với DB ở mỗi request:
        đổi mật khẩu => tăng số này => toàn bộ token cũ bị từ chối ngay, không
        phải chờ hết hạn 1 ngày. */
