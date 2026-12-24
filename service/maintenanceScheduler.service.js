@@ -8,12 +8,13 @@ import {
   queueJobExpiringEmail,
   queueBoostExpiringEmail,
 } from "./email.service.js";
+import { expireUnpaidTopupOrders } from "./topupOrder.service.js";
 
 /**
  * Cron bảo trì chạy trong tiến trình BE:
  *  - Gửi nhắc tin tuyển dụng sắp hết hạn (mặc định trước 72 giờ).
  *  - Gửi nhắc gói đẩy TOP trả trước sắp hết hạn (mặc định trước 24 giờ).
- *  - (Giai đoạn sau) tự hủy đơn nạp pending quá hạn.
+ *  - Đối soát VNPay rồi tự hủy đơn nạp pending quá hạn.
  *
  * Chống gửi trùng: mỗi job có cờ `expiryNotifiedAt` / `boostExpiryNotifiedAt`
  * và chỉ worker claim được cờ nguyên tử mới gửi thông báo.
@@ -149,12 +150,23 @@ export const runExpiryNotifications = async ({
 };
 
 /** Chạy toàn bộ tác vụ bảo trì định kỳ. */
-export const runMaintenanceTasks = async ({ now = new Date() } = {}) => {
+export const runMaintenanceTasks = async ({
+  now = new Date(),
+  reconcileOrders = true,
+  fetchImpl,
+} = {}) => {
   if (running) return { locked: true };
   running = true;
+  const current = now instanceof Date ? now : new Date(now);
   try {
-    const notifications = await runExpiryNotifications({ now });
-    return { locked: false, notifications };
+    const notifications = await runExpiryNotifications({ now: current });
+    // Đối soát VNPay trước khi hủy các đơn nạp pending quá hạn.
+    const orders = await expireUnpaidTopupOrders({
+      now: current,
+      reconcile: reconcileOrders,
+      fetchImpl,
+    });
+    return { locked: false, notifications, orders };
   } finally {
     running = false;
   }
@@ -175,7 +187,11 @@ export const startMaintenanceScheduler = () => {
     runMaintenanceTasks()
       .then((summary) => {
         const n = summary?.notifications;
-        if (n && (n.jobsNotified || n.boostsNotified || n.ordersCancelled)) {
+        const o = summary?.orders;
+        if (
+          (n && (n.jobsNotified || n.boostsNotified)) ||
+          (o && (o.cancelled || o.recovered || o.flagged))
+        ) {
           console.log("[maintenance-cron]", JSON.stringify(summary));
         }
       })

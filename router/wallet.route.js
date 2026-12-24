@@ -17,6 +17,32 @@ router.get("/vnpay-ipn", walletController.vnpayIpn);
 router.get("/", authMiddleware.verifyTokenCompany, walletController.getWallet);
 
 router.get(
+  "/orders",
+  authMiddleware.verifyTokenCompany,
+  walletController.listOrders
+);
+
+router.get(
+  "/orders/:id",
+  authMiddleware.verifyTokenCompany,
+  walletController.getOrder
+);
+
+router.post(
+  "/orders/:id/reconcile",
+  authMiddleware.verifyTokenCompany,
+  rateLimitMiddleware.walletLimiter,
+  walletController.reconcileOrder
+);
+
+router.post(
+  "/orders/:id/receipt",
+  authMiddleware.verifyTokenCompany,
+  rateLimitMiddleware.walletLimiter,
+  walletController.resendReceipt
+);
+
+router.get(
   "/transactions",
   authMiddleware.verifyTokenCompany,
   walletController.listTransactions

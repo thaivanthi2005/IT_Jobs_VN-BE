@@ -13,7 +13,9 @@
     "test:credits:integration": "node --test test/credits.integration.test.js",
     "test:recruitment": "node --test test/recruitment.test.js",
     "test:notifications": "node --test test/notifications.test.js",
-    "test:notifications:integration": "node --test test/notifications.integration.test.js"
+    "test:notifications:integration": "node --test test/notifications.integration.test.js",
+    "test:topup-orders": "node --test test/topup-orders.test.js",
+    "test:topup-orders:integration": "node --test test/topup-orders.integration.test.js"
   },
   "keywords": [
     "express",

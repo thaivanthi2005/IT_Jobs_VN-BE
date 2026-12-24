@@ -212,9 +212,23 @@ VNP_RETURN_URL=http://localhost:4000/company/wallet/vnpay-return
 VNP_IPN_URL=https://api.devjobs.click/company/wallet/vnpay-ipn
 FRONTEND_URL=http://localhost:3000
 
+# Tùy chọn: URL API QueryDR đối soát VNPay (trống => tự suy ra theo VNP_URL)
+VNP_QUERY_URL=
+
 # Cron trừ credit đẩy tin theo ngày
 BOOST_CRON_ENABLED=true
 BOOST_CRON_INTERVAL_MS=60000
+
+# Cron bảo trì: nhắc sắp hết hạn + đối soát/hủy đơn nạp pending quá hạn
+MAINTENANCE_CRON_ENABLED=true
+MAINTENANCE_CRON_INTERVAL_MS=60000
+JOB_EXPIRY_NOTICE_HOURS=72
+BOOST_EXPIRY_NOTICE_HOURS=24
+TOPUP_PENDING_EXPIRE_MINUTES=30
+
+# Email thông báo cho nhà tuyển dụng (cùng cấu hình với email OTP)
+EMAIL_USER=
+EMAIL_PASS=
 ```
 
 ### Ví credit nhà tuyển dụng (employer-only)
@@ -228,7 +242,10 @@ BOOST_CRON_INTERVAL_MS=60000
   - Hết hạn / bị gỡ vì vi phạm: không hoàn. Hết credit khi cron trừ: tự dừng đẩy + tạo thông báo.
 - "Gỡ tin" (`DELETE /company/job/delete/:id`) là ẩn mềm (`status: "removed"`), giữ dữ liệu, dừng trừ đẩy ngày và hoàn 50% nếu đang đẩy trả trước.
 - Mọi biến động số dư đều ghi sổ cái `CreditTransaction`; trừ credit dùng `findOneAndUpdate` có điều kiện `balance >= amount` nên không bao giờ âm ví.
-- Test tích hợp (cần MongoDB local): `TEST_MONGO_URI=mongodb://127.0.0.1:27018/itjobs_credits_test npm run test:credits:integration`.
+- **Đơn nạp credit**: trạng thái `pending → paid / failed / cancelled`. Đơn `pending` quá 30 phút (`TOPUP_PENDING_EXPIRE_MINUTES`) bị cron bảo trì tự hủy; trước khi hủy hệ thống đối soát VNPay QueryDR để không bỏ sót đơn đã thanh toán. Tiền về muộn (IPN hoặc đối soát) vẫn chuyển đơn sang `paid` và cộng credit idempotent. Nhà tuyển dụng xem lịch sử đơn, bấm "Kiểm tra thanh toán" (QueryDR) và gửi lại biên nhận qua email.
+- **Email thông báo** (không làm lỗi luồng nghiệp vụ nếu SMTP lỗi/chưa cấu hình): nạp credit thành công (kèm biên nhận), tin sắp hết hạn (72h), gói đẩy TOP sắp hết hạn (24h), số dư thấp (≤ 20 credit, tối đa 1 lần/24h), CV mới ứng tuyển, ứng viên phản hồi lời mời.
+- Cron bảo trì: `MAINTENANCE_CRON_ENABLED`, `MAINTENANCE_CRON_INTERVAL_MS` (mặc định 60 giây).
+- Test: `npm run test:credits`, `npm run test:notifications`, `npm run test:topup-orders`; test tích hợp cần MongoDB local với `TEST_MONGO_URI=... npm run test:credits:integration`, `test:notifications:integration`, `test:topup-orders:integration`.
 
 ---
 
@@ -268,6 +285,10 @@ BOOST_CRON_INTERVAL_MS=60000
 | `DELETE` | `/company/job/delete/:id` | Company | Gỡ tin (ẩn mềm, dừng trừ đẩy ngày, hoàn 50% nếu đang đẩy trả trước) |
 | `GET` | `/company/wallet` | Company | Số dư ví credit, số thông báo chưa đọc và bảng giá |
 | `POST` | `/company/wallet/topup` | Company | Tạo đơn nạp credit và trả URL thanh toán VNPay |
+| `GET` | `/company/wallet/orders` | Company | Lịch sử đơn nạp credit (phân trang, lọc `status`, đếm theo trạng thái, tổng đã thanh toán) |
+| `GET` | `/company/wallet/orders/:id` | Company | Chi tiết đơn nạp kèm giao dịch sổ cái |
+| `POST` | `/company/wallet/orders/:id/reconcile` | Company | Đối soát đơn với VNPay QueryDR; tự cộng credit nếu VNPay xác nhận đã thanh toán |
+| `POST` | `/company/wallet/orders/:id/receipt` | Company | Gửi lại email biên nhận cho đơn đã thanh toán |
 | `GET` | `/company/wallet/vnpay-return` | Public (chữ ký VNPay) | VNPay redirect về: xác minh, cộng credit idempotent rồi chuyển về FE `/company-manage/wallet` |
 | `GET` | `/company/wallet/vnpay-ipn` | Public (chữ ký VNPay) | IPN server-to-server của VNPay (RspCode 00/01/02/04/97/99) |
 | `GET` | `/company/wallet/transactions` | Company | Lịch sử biến động credit (phân trang) |

@@ -300,6 +300,7 @@ export const completeTopupOrder = async ({
   responseCode = "",
   transactionNo = "",
   bankCode = "",
+  payDate = "",
 }) => {
   const order = await TopupOrder.findOne({ txnRef: `${txnRef ?? ""}` });
   if (!order) return { ok: false, reason: "order_not_found" };
@@ -315,6 +316,7 @@ export const completeTopupOrder = async ({
       order.vnpResponseCode = `${responseCode || ""}`;
       order.vnpTransactionNo = `${transactionNo || ""}`;
       order.vnpBankCode = `${bankCode || ""}`;
+      order.vnpPayDate = `${payDate || ""}`;
       await order.save();
     }
     return {
@@ -338,6 +340,7 @@ export const completeTopupOrder = async ({
         vnpResponseCode: `${responseCode}`,
         vnpTransactionNo: `${transactionNo || ""}`,
         vnpBankCode: `${bankCode || ""}`,
+        vnpPayDate: `${payDate || ""}`,
       },
     },
     { new: true }

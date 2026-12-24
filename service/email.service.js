@@ -341,16 +341,22 @@ export const queueCompanyEmail = (payload) => {
 /* Điểm gọi tiện dụng                                                   */
 /* ------------------------------------------------------------------ */
 
-export const queueTopupReceiptEmail = async ({ order, balance }) => {
+/** Gửi email biên nhận nạp credit; trả về true nếu đã gửi thành công. */
+export const sendTopupReceiptEmail = async ({ order, balance }) => {
   try {
-    if (!order) return;
+    if (!order) return false;
     const company = await findCompany(order.companyId);
-    if (!company) return;
+    if (!company) return false;
     const mail = buildTopupSuccessEmail({ company, order, balance });
-    queueCompanyEmail({ company, ...mail });
+    return await sendCompanyEmail({ company, ...mail });
   } catch (error) {
     console.error("[email-notify] topup:", error.message);
+    return false;
   }
+};
+
+export const queueTopupReceiptEmail = async ({ order, balance }) => {
+  await sendTopupReceiptEmail({ order, balance });
 };
 
 export const queueJobExpiringEmail = async ({ job, now = new Date() }) => {
