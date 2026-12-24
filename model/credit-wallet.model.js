@@ -9,6 +9,8 @@ const schema = new mongoose.Schema(
   {
     companyId: { type: String, required: true, unique: true },
     balance: { type: Number, default: 0, min: 0 },
+    // Lần gần nhất gửi cảnh báo số dư thấp (chống spam email/thông báo).
+    lowBalanceNotifiedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

@@ -11,7 +11,9 @@
     "test:currency": "node --test test/currency.test.js",
     "test:credits": "node --test test/credits.test.js",
     "test:credits:integration": "node --test test/credits.integration.test.js",
-    "test:recruitment": "node --test test/recruitment.test.js"
+    "test:recruitment": "node --test test/recruitment.test.js",
+    "test:notifications": "node --test test/notifications.test.js",
+    "test:notifications:integration": "node --test test/notifications.integration.test.js"
   },
   "keywords": [
     "express",

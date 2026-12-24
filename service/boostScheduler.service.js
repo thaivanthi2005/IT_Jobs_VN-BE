@@ -1,6 +1,6 @@
 import Job from "../model/job.model.js";
 import { DAILY_BOOST_CREDITS, DAY_MS } from "../config/credits.js";
-import { debitCredits, createNotification } from "./credit.service.js";
+import { debitCredits, createNotification, notifyLowBalance } from "./credit.service.js";
 
 /**
  * Cron trừ credit cho gói "đẩy TOP theo ngày".
@@ -29,6 +29,7 @@ const stopDailyBoost = async (job, reason, notify) => {
         boostUntil: null,
         boostPackageDays: 0,
         boostCreditsPaid: 0,
+        boostExpiryNotifiedAt: null,
       },
     }
   );
@@ -136,9 +137,14 @@ export const runDailyBoostCharges = async ({ now = new Date() } = {}) => {
                 boostUntil: null,
                 boostPackageDays: 0,
                 boostCreditsPaid: 0,
+                boostExpiryNotifiedAt: null,
               },
             }
           );
+          await notifyLowBalance({
+            companyId: job.companyId,
+            balance: Number(error.balance) || 0,
+          });
           await createNotification({
             companyId: job.companyId,
             type: "boost_stopped",

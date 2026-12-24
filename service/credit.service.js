@@ -3,7 +3,16 @@ import CreditWallet from "../model/credit-wallet.model.js";
 import CreditTransaction from "../model/credit-transaction.model.js";
 import TopupOrder from "../model/topup-order.model.js";
 import Notification from "../model/notification.model.js";
-import { calculatePrepaidRefund } from "../config/credits.js";
+import {
+  calculatePrepaidRefund,
+  LOW_BALANCE_THRESHOLD,
+} from "../config/credits.js";
+import {
+  queueLowBalanceEmail,
+  queueTopupReceiptEmail,
+} from "./email.service.js";
+
+const LOW_BALANCE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Dịch vụ ví credit.
@@ -80,6 +89,8 @@ export const debitCredits = async ({
       idempotencyKey,
       meta,
     });
+    // Cảnh báo số dư thấp (có cooldown, không chặn giao dịch).
+    await notifyLowBalance({ companyId, balance: wallet.balance });
     return {
       duplicate: false,
       transaction: transaction.toObject(),
@@ -155,6 +166,13 @@ export const creditCredits = async ({
       idempotencyKey,
       meta,
     });
+    // Ví đã lên trên ngưỡng cảnh báo => cho phép gửi cảnh báo lại ở lần sau.
+    if (Number(wallet.balance) > LOW_BALANCE_THRESHOLD) {
+      await CreditWallet.updateOne(
+        { companyId, lowBalanceNotifiedAt: { $ne: null } },
+        { $set: { lowBalanceNotifiedAt: null } }
+      ).catch(() => undefined);
+    }
     return {
       duplicate: false,
       transaction: transaction.toObject(),
@@ -216,12 +234,61 @@ export const createNotification = async ({
   meta = {},
 }) => {
   try {
+    if (!companyId) return null;
     return await Notification.create({ companyId, type, title, message, jobId, meta });
   } catch (error) {
     console.error("[notification] Không thể tạo thông báo:", error.message);
     return null;
   }
 };
+
+/**
+ * Gửi cảnh báo số dư thấp (in-app + email), tối đa 1 lần / 24 giờ / công ty.
+ * Dùng claim nguyên tử trên ví để nhiều request song song không gửi trùng.
+ */
+export const notifyLowBalance = async ({
+  companyId,
+  balance,
+  threshold = LOW_BALANCE_THRESHOLD,
+  now = new Date(),
+}) => {
+  try {
+    const current = Number(balance);
+    if (!companyId || !Number.isFinite(current) || current > threshold) return false;
+
+    const cutoff = new Date(new Date(now).getTime() - LOW_BALANCE_COOLDOWN_MS);
+    const claimed = await CreditWallet.findOneAndUpdate(
+      {
+        companyId,
+        balance: { $lte: threshold },
+        $or: [
+          { lowBalanceNotifiedAt: null },
+          { lowBalanceNotifiedAt: { $lte: cutoff } },
+        ],
+      },
+      { $set: { lowBalanceNotifiedAt: new Date(now) } },
+      { new: true }
+    ).lean();
+    if (!claimed) return false;
+
+    const message =
+      `Ví credit chỉ còn ${current} credit (ngưỡng cảnh báo ${threshold} credit). ` +
+      `Nạp thêm credit để tiếp tục đăng tin và đẩy tin lên TOP.`;
+    await createNotification({
+      companyId,
+      type: "low_balance",
+      title: "Số dư credit thấp",
+      message,
+      meta: { balance: current, threshold },
+    });
+    queueLowBalanceEmail({ companyId, balance: current, threshold }).catch(() => undefined);
+    return true;
+  } catch (error) {
+    console.error("[low-balance]", error.message);
+    return false;
+  }
+};
+
 
 /**
  * Xử lý kết quả thanh toán VNPay cho đơn nạp (dùng chung cho Return URL và IPN).
@@ -300,6 +367,23 @@ export const completeTopupOrder = async ({
         bankCode: `${bankCode || ""}`,
       },
     });
+    if (!creditResult.duplicate) {
+      await createNotification({
+        companyId: claimed.companyId,
+        type: "topup_success",
+        title: "Nạp credit thành công",
+        message:
+          `Đã cộng ${claimed.credits} credit vào ví từ đơn ${claimed.packName || claimed.packId} ` +
+          `(${Number(claimed.amountVnd).toLocaleString("vi-VN")}đ). Số dư hiện tại: ${creditResult.balance} credit.`,
+        meta: {
+          orderId: String(claimed._id),
+          credits: claimed.credits,
+          amountVnd: claimed.amountVnd,
+          balance: creditResult.balance,
+        },
+      });
+      queueTopupReceiptEmail({ order: claimed, balance: creditResult.balance }).catch(() => undefined);
+    }
     return {
       ok: true,
       alreadyProcessed: Boolean(creditResult.duplicate),

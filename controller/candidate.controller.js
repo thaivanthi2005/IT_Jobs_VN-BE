@@ -7,6 +7,8 @@ import Job from "../model/job.model.js";
 import RecruitmentInvitation from "../model/recruitment-invitation.model.js";
 import { sanitizePlainText } from "../helper/sanitize.helper.js";
 import { publicJobFilter } from "../helper/job.helper.js";
+import { createNotification } from "../service/credit.service.js";
+import { queueInvitationResponseEmail } from "../service/email.service.js";
 import {
   buildCompanyRecommendationReason,
   buildSkillMatchers,
@@ -601,6 +603,33 @@ export const respondInvitation = async (req, res) => {
       });
       return;
     }
+
+    // Báo cho công ty biết ứng viên đã phản hồi (in-app + email).
+    const candidateName = sanitizePlainText(req.account.fullName, 100) || "Ứng viên";
+    const job = isValidId(updated.jobId)
+      ? await Job.findById(updated.jobId, { title: 1 }).lean().catch(() => null)
+      : null;
+    const jobTitle = sanitizePlainText(job?.title, 200) || "tin tuyển dụng";
+    const accepted = status === "accepted";
+    await createNotification({
+      companyId: updated.companyId,
+      type: "invitation_response",
+      title: "Ứng viên phản hồi lời mời",
+      message: `${candidateName} đã ${accepted ? "chấp nhận" : "từ chối"} lời mời ứng tuyển vào tin "${jobTitle}".`,
+      jobId: `${updated.jobId || ""}`,
+      meta: {
+        invitationId: `${updated._id}`,
+        candidateName,
+        status: updated.status,
+      },
+    });
+    queueInvitationResponseEmail({
+      companyId: updated.companyId,
+      jobId: `${updated.jobId || ""}`,
+      candidateName,
+      status: updated.status,
+      respondedAt: updated.respondedAt || respondedAt,
+    }).catch(() => undefined);
 
     res.json({
       code: "success",

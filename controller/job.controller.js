@@ -6,6 +6,8 @@ import {
   sanitizeRichText,
 } from "../helper/sanitize.helper.js";
 import { isJobBoosted, publicJobFilter } from "../helper/job.helper.js";
+import { createNotification } from "../service/credit.service.js";
+import { queueNewCvEmail } from "../service/email.service.js";
 import mongoose from "mongoose";
 
 // Kiểm tra ObjectId hợp lệ trước khi query để tránh Mongoose CastError (500)
@@ -133,6 +135,31 @@ export const applyPost = async (req, res) => {
 
     const newRecord = new CV(dataCV);
     await newRecord.save();
+
+    // Thông báo cho nhà tuyển dụng (in-app + email); lỗi gửi mail không làm hỏng việc ứng tuyển.
+    if (existJob.companyId) {
+      const candidateName = sanitizePlainText(newRecord.fullName, 100) || "Ứng viên";
+      const jobTitle = sanitizePlainText(existJob.title, 200) || "tin tuyển dụng";
+      await createNotification({
+        companyId: existJob.companyId,
+        type: "new_cv",
+        title: "Có CV mới",
+        message: `${candidateName} vừa ứng tuyển vào tin "${jobTitle}".`,
+        jobId: `${existJob._id}`,
+        meta: { cvId: `${newRecord._id}`, candidateName },
+      });
+      queueNewCvEmail({
+        companyId: existJob.companyId,
+        jobId: `${existJob._id}`,
+        cv: {
+          _id: `${newRecord._id}`,
+          fullName: candidateName,
+          email: sanitizePlainText(newRecord.email, 200),
+          phone: sanitizePlainText(newRecord.phone, 30),
+          createdAt: newRecord.createdAt || new Date(),
+        },
+      }).catch(() => undefined);
+    }
 
     res.json({
       code: "success",

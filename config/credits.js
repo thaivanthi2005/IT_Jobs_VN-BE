@@ -67,6 +67,16 @@ export const DAILY_BOOST_CREDITS = BOOST_PACKAGES.daily.credits;
 /** Khi gỡ đẩy gói trả trước giữa kỳ: chỉ hoàn 50% giá trị những ngày chưa dùng. */
 export const BOOST_REFUND_PERCENT = 50;
 
+/** Cảnh báo số dư thấp khi ví còn <= ngưỡng này (credit). */
+export const LOW_BALANCE_THRESHOLD = 20;
+
+/** Số giờ trước khi hết hạn thì gửi nhắc (tin đăng / gói đẩy TOP). */
+export const JOB_EXPIRY_NOTICE_HOURS = 72;
+export const BOOST_EXPIRY_NOTICE_HOURS = 24;
+
+/** Đơn nạp pending quá số phút này sẽ tự động hủy. */
+export const TOPUP_PENDING_EXPIRE_MINUTES = 30;
+
 /**
  * Tính tiền hoàn khi gỡ đẩy tin trả trước giữa kỳ.
  *

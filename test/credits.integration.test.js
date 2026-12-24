@@ -772,8 +772,13 @@ test("wallet controller: tạo đơn VNPay, return/IPN idempotent, lịch sử &
     assert.equal(txs.body.transactions[0].type, "topup");
 
     const notes = await call(walletController.listNotifications, { ...reqAuth, query: {} });
-    assert.equal(notes.body.unreadCount, 1);
+    // 2 thông báo nạp credit thành công + 1 thông báo dừng đẩy tin vừa tạo.
+    assert.equal(notes.body.unreadCount, 3);
     assert.equal(notes.body.notifications[0].title, "Đã dừng đẩy tin");
+    assert.equal(
+      notes.body.notifications.filter((item) => item.type === "topup_success").length,
+      2
+    );
 
     const read = await call(walletController.markNotificationsRead, reqAuth);
     assert.equal(read.body.code, "success");

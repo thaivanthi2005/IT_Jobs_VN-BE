@@ -757,6 +757,7 @@ export const deleteJobDel = async (req, res) => {
           boostStartedAt: null,
           boostPackageDays: 0,
           boostCreditsPaid: 0,
+          boostExpiryNotifiedAt: null,
         },
         $inc: { boostChargeSeq: 1 },
       },

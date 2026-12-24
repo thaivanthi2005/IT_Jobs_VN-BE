@@ -10,6 +10,7 @@ import * as sanitizeMiddleware from "./middleware/sanitize.middleware.js";
 import { createCsrfProtection } from "./middleware/csrf.middleware.js";
 import { isAllowedOrigin } from "./config/security.js";
 import { startBoostScheduler } from "./service/boostScheduler.service.js";
+import { startMaintenanceScheduler } from "./service/maintenanceScheduler.service.js";
 
 // Load biến môi trường
 dotenv.config();
@@ -35,7 +36,10 @@ if (!process.env.JWT_SECRET) {
 
 // Kết nối cơ sở dữ liệu MongoDB Atlas, sau đó bật cron trừ credit đẩy tin theo ngày
 connectDB().then((connected) => {
-  if (connected) startBoostScheduler();
+  if (connected) {
+    startBoostScheduler();
+    startMaintenanceScheduler();
+  }
 });
 
 /* Thiết lập các HTTP header bảo mật.

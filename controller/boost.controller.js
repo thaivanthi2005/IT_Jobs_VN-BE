@@ -76,6 +76,7 @@ export const boostJob = async (req, res) => {
       boostCreditsPaid: Number(job.boostCreditsPaid) || 0,
       autoRenewBoost: Boolean(job.autoRenewBoost),
       lastBoostChargeAt: job.lastBoostChargeAt || null,
+      boostExpiryNotifiedAt: job.boostExpiryNotifiedAt || null,
     };
     const boostUntil = new Date(now.getTime() + pkg.days * DAY_MS);
 
@@ -95,6 +96,8 @@ export const boostJob = async (req, res) => {
           boostCreditsPaid: pkg.credits,
           autoRenewBoost: pkg.autoRenew,
           lastBoostChargeAt: now,
+          // Gói mới => cho phép gửi nhắc sắp hết hạn một lần nữa.
+          boostExpiryNotifiedAt: null,
         },
         $inc: { boostChargeSeq: 1 },
       },
@@ -220,6 +223,7 @@ export const unboostJob = async (req, res) => {
           boostPackageDays: 0,
           boostCreditsPaid: 0,
           autoRenewBoost: false,
+          boostExpiryNotifiedAt: null,
         },
         $inc: { boostChargeSeq: 1 },
       },
@@ -249,6 +253,7 @@ export const unboostJob = async (req, res) => {
             boostPackageDays: Number(job.boostPackageDays) || 0,
             boostCreditsPaid: Number(job.boostCreditsPaid) || 0,
             autoRenewBoost: Boolean(job.autoRenewBoost),
+            boostExpiryNotifiedAt: job.boostExpiryNotifiedAt || null,
           },
           $inc: { boostChargeSeq: -1 },
         }

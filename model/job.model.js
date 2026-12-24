@@ -42,6 +42,10 @@ const schema = new mongoose.Schema(
     lastBoostChargeAt: { type: Date, default: null },
     // Tăng mỗi lần bắt đầu/claim trừ tiền đẩy tin; dùng làm idempotencyKey của sổ cái.
     boostChargeSeq: { type: Number, default: 0 },
+
+    /* ===== Chống gửi trùng email/thông báo sắp hết hạn ===== */
+    expiryNotifiedAt: { type: Date, default: null },
+    boostExpiryNotifiedAt: { type: Date, default: null },
   },
   {
     timestamps: true,
